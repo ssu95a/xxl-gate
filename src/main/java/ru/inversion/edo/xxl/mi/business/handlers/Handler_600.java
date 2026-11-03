@@ -30,9 +30,7 @@ import java.util.Set;
 @RequiredArgsConstructor
 public class Handler_600 implements MiBusinessRequestHandler
 {
-   private static final Set<Integer> INF_IDS = Set.of( 602, 604 );
-
-   private static final int CREATE_TYPE = 0;
+   private static final Set<Integer> INF_IDS = Set.of( 602, 604, 612 );
 
    private final MI_0600_Repository repository;
 
@@ -81,16 +79,14 @@ public class Handler_600 implements MiBusinessRequestHandler
           * После успешного createRequest PostgreSQL
           * является durable source исходного ZIP.
           */
-         MI_0600_Repository.CreateResult created = repository.createRequest(
-            infId,
-            prepared.zipPath(),
-            prepared.fileNames(),
-            request.originalRequestId(),
-            request.messageId(),
-            null, // ctaxreq_id
-            CREATE_TYPE
-         );
-
+         MI_0600_Repository.CreateResult created =
+                 repository.createIncomingRequest(
+                         infId,
+                         prepared.zipPath(),
+                         prepared.fileNames(),
+                         request.originalRequestId(),
+                         request.messageId()
+                 );
 
          /*
           * Только после успешного COMMIT в XXI публикуем распакованные файлы в RECEIVE_DIR.

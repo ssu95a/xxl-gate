@@ -33,9 +33,7 @@ import java.sql.SQLException;
 
 import java.time.Duration;
 
-import java.util.Collections;
-import java.util.List;
-import java.util.UUID;
+import java.util.*;
 
 
 @Repository
@@ -63,122 +61,8 @@ public class MI_0600_Repository
 
    private final XxiRepositoryExecutor db;
 
-
-   /**
-    * Создает исходящий request.
-    * <p>
-    * Используется scheduler-ом для файлов, собранных из SEND_DIR.
-    */
-   public CreateResult createRequest( int infId, Path zipPath, List<String> fileNames )
-   {
-      return createRequest( infId, zipPath, fileNames,
-           null, // originalRequestUuid
-           null, // messageUuid
-           null, // ctaxreqId
-           0     // createType
-      );
-   }
-
-
-   /**
-    * Создает MI_0600 request + item и сохраняет ZIP в XXI.
-    * <p>
-    * Используется как для исходящего, так и для входящего  файлового обмена.
-    * <p>
-    * Для входящего MI -> XXL передаются:
-    * <p>
-    * originalRequestUuid
-    * messageUuid
-    * <p>
-    * ZIP после успешного COMMIT становится source в PostgreSQL.
-    */
-   public CreateResult createRequest(
-      int infId,
-      Path zipPath,
-      List<String> fileNames,
-      UUID originalRequestUuid,
-      UUID messageUuid,
-      String ctaxreqId,
-      int createType
-   )
-   {
-      if( zipPath == null || !Files.isRegularFile(zipPath) )
-          throw Errors.payloadBuildFailed( "ZIP file does not exist", null, U.toMap( "inf_id", infId, "zip_file", zipPath == null ? null : zipPath.toString() ) );
-
-      if( fileNames == null || fileNames.isEmpty() )
-          throw Errors.payloadBuildFailed( "MI_0600 ZIP file list is empty", null, U.toMap( "inf_id", infId,"zip_file", zipPath.toString() ) );
-
-      final long zipSize;
-
-      try {
-         zipSize = Files.size(zipPath);
-      }
-      catch( IOException e ) {
-         throw Errors.payloadBuildFailed( "Не удалось определить размер ZIP", e, U.toMap( "inf_id", infId, "zip_file", zipPath.toString() ) );
-      }
-
-      try( InputStream zipData = Files.newInputStream(zipPath) )
-      {
-         Attrs arguments = Attrs.create()
-                         .put( "inf_id", infId)
-                         .put( "zip_name", zipPath.getFileName().toString() )
-                         .putSensitive( "zip_data", zipData )
-                         .put( "zip_size", zipSize )
-                         .put( "zip_files_count", fileNames.size() )
-                         .put( "file_names", fileNames )
-                         .put( "original_request_uuid", originalRequestUuid )
-                         .put( "message_uuid", messageUuid )
-                         .put( "ctaxreq_id", ctaxreqId )
-                         .put( "create_type", createType );
-
-         return db.execute( CREATE_CALL_NAME,
-                 /* zip_data помечен sensitive, InputStream не попадет в лог. */
-                 arguments.toSafeMap(),
-                 tc ->
-                         callCreateRequest( tc, arguments.toParameters() ) );
-      }
-      catch( IOException e ) {
-         throw Errors.payloadBuildFailed( "Не удалось открыть ZIP для сохранения в XXI", e,
-            U.toMap( "inf_id", infId, "zip_file", zipPath.toString(), "zip_size", zipSize )
-         );
-      }
-   }
-
-
-   /**
-    * Вызов mi_0600_api.create_request.
-    */
-   private CreateResult callCreateRequest ( TaskContext tc, ParametersByName arguments ) throws Exception
-   {
-      try
-      {
-         try( IDataCall call = SQLCallBuilder.NEW(tc).url(DEF_XML).name(CREATE_CALL_NAME).callBackParameters(arguments).build().execute() )
-         {
-            Integer retCode = call.getReturnValue();
-            String retInfo  = call.get("ret_info");
-            Long itmId      = call.get("itm_id");
-            Long reqId      = call.get("req_id");
-
-            if( retCode == null || retCode != 0 )
-                throw Errors.xxiCallFailed( CREATE_CALL_NAME, 0L, U.nvl(retCode, -1), retInfo, null );
-
-            if( reqId == null )
-                throw Errors.xxiCallFailed( CREATE_CALL_NAME, 0L, retCode, "out parameter 'req_id' is null", null );
-
-            if( itmId == null )
-                throw Errors.xxiCallFailed( CREATE_CALL_NAME, 0L, retCode, "out parameter 'itm_id' is null", null );
-
-            tc.commit();
-
-            return new CreateResult( reqId, itmId );
-         }
-      }
-      catch( Exception e ) {
-         tc.rollback();
-         throw e;
-      }
-   }
-
+   private static final int RET_OK     = 0;
+   private static final int RET_EXISTS = 4;
 
    /**
     * RECEIVE_DIR для входящего вида сведений.
@@ -407,5 +291,293 @@ public class MI_0600_Repository
          tc.rollback();
          throw e;
       }
+   }
+
+
+   private static final String REGISTERED_FILE_NAMES_SQL = """
+   SELECT DISTINCT f.czip_file_name
+     FROM xxi.mi_0600_f f
+     JOIN xxi.mi_0600 z
+       ON z.itm_id = f.itm_id
+     JOIN xxi.mi_req r
+       ON r.req_id = z.req_id
+    WHERE r.inf_id = ?
+      AND f.czip_file_name = ANY (?::varchar[])
+   """;
+
+   /**
+    * Возвращает имена исходных файлов, уже зарегистрированных в XXI.
+    *
+    * Сравнение имён точное, с учётом регистра.
+    * Статус отправки mi_req не учитывается:
+    * файл считается зарегистрированным после сохранения в PG.
+    */
+   public Set<String> findRegisteredFileNames( int infId, List<String> fileNames )
+   {
+      if( fileNames == null || fileNames.isEmpty() )
+          return Set.of();
+
+      return db.execute(
+              "MI_0600.findRegisteredFileNames",
+              U.toMap( "inf_id", infId, "files_count", fileNames.size() ),
+              tc -> {
+                 Set<String> registered = new HashSet<>();
+                 java.sql.Array names = tc.getConnection().createArrayOf( "varchar", fileNames.toArray(String[]::new) );
+
+                 try
+                 {
+                    try( PreparedStatement ps = tc.getConnection().prepareStatement(REGISTERED_FILE_NAMES_SQL) )
+                    {
+                       ps.setInt(1, infId);
+                       ps.setArray(2, names);
+
+                       try( ResultSet rs = ps.executeQuery() )
+                       {
+                          while( rs.next() )
+                             registered.add(rs.getString(1));
+                       }
+                    }
+                 }
+                 finally {
+                    names.free();
+                 }
+
+                 return Set.copyOf(registered);
+              }
+      );
+   }
+
+   public CreateResult createIncomingRequest(
+           int infId,
+           Path zipPath,
+           List<String> fileNames,
+           UUID originalRequestUuid,
+           UUID messageUuid
+   )
+   {
+      return createRequest(
+              infId,
+              zipPath,
+              fileNames,
+              originalRequestUuid,
+              messageUuid,
+              null,  // ctaxreqId
+              0,     // createType
+              true   // RET_EXISTS допустим
+      );
+   }
+
+   /**
+    * Создает MI_0600 request + item и сохраняет ZIP в XXI.
+    * <p>
+    * Используется как для исходящего, так и для входящего  файлового обмена.
+    * <p>
+    * Для входящего MI -> XXL передаются:
+    * <p>
+    * originalRequestUuid
+    * messageUuid
+    * <p>
+    * ZIP после успешного COMMIT становится source в PostgreSQL.
+    */
+
+   public CreateResult createRequest(
+           int infId,
+           Path zipPath,
+           List<String> fileNames,
+           UUID originalRequestUuid,
+           UUID messageUuid,
+           String ctaxreqId,
+           int createType
+   )
+   {
+      return createRequest(
+              infId,
+              zipPath,
+              fileNames,
+              originalRequestUuid,
+              messageUuid,
+              ctaxreqId,
+              createType,
+              false
+      );
+   }
+
+   /**
+    * Создает исходящий request.
+    * <p>
+    * Используется scheduler-ом для файлов, собранных из SEND_DIR.
+    */
+
+   private CreateResult createRequest(
+           int infId,
+           Path zipPath,
+           List<String> fileNames,
+           UUID originalRequestUuid,
+           UUID messageUuid,
+           String ctaxreqId,
+           int createType,
+           boolean allowExists
+   )
+   {
+      if( zipPath == null || !Files.isRegularFile(zipPath) )
+         throw Errors.payloadBuildFailed(
+                 "ZIP file does not exist",
+                 null,
+                 U.toMap(
+                         "inf_id", infId,
+                         "zip_file", zipPath == null ? null : zipPath.toString()
+                 )
+         );
+
+      if( fileNames == null || fileNames.isEmpty() )
+         throw Errors.payloadBuildFailed(
+                 "MI_0600 ZIP file list is empty",
+                 null,
+                 U.toMap(
+                         "inf_id", infId,
+                         "zip_file", zipPath.toString()
+                 )
+         );
+
+      final long zipSize;
+
+      try {
+         zipSize = Files.size(zipPath);
+      }
+      catch( IOException e ) {
+         throw Errors.payloadBuildFailed(
+                 "Не удалось определить размер ZIP",
+                 e,
+                 U.toMap(
+                         "inf_id", infId,
+                         "zip_file", zipPath.toString()
+                 )
+         );
+      }
+
+      try( InputStream zipData = Files.newInputStream(zipPath) )
+      {
+         Attrs arguments = Attrs.create()
+                 .put("inf_id", infId)
+                 .put("zip_name", zipPath.getFileName().toString())
+                 .putSensitive("zip_data", zipData)
+                 .put("zip_size", zipSize)
+                 .put("zip_files_count", fileNames.size())
+                 .put("file_names", fileNames)
+                 .put("original_request_uuid", originalRequestUuid)
+                 .put("message_uuid", messageUuid)
+                 .put("ctaxreq_id", ctaxreqId)
+                 .put("create_type", createType);
+
+         return db.execute(
+                 CREATE_CALL_NAME,
+                 arguments.toSafeMap(),
+                 tc -> callCreateRequest(
+                         tc,
+                         arguments.toParameters(),
+                         allowExists
+                 )
+         );
+      }
+      catch( IOException e )
+      {
+         throw Errors.payloadBuildFailed(
+                 "Не удалось открыть ZIP для сохранения в XXI",
+                 e,
+                 U.toMap(
+                         "inf_id", infId,
+                         "zip_file", zipPath.toString(),
+                         "zip_size", zipSize
+                 )
+         );
+      }
+   }
+
+   private CreateResult callCreateRequest(
+           TaskContext tc,
+           ParametersByName arguments,
+           boolean allowExists
+   ) throws Exception
+   {
+      try
+      {
+         try( IDataCall call = SQLCallBuilder.NEW(tc)
+                 .url(DEF_XML)
+                 .name(CREATE_CALL_NAME)
+                 .callBackParameters(arguments)
+                 .build()
+                 .execute() )
+         {
+            Integer retCode = call.getReturnValue();
+            String  retInfo = call.get("ret_info");
+            Long    itmId   = call.get("itm_id");
+            Long    reqId   = call.get("req_id");
+
+            boolean accepted =
+                    retCode != null &&
+                            (
+                                    retCode == RET_OK ||
+                                            (allowExists && retCode == RET_EXISTS)
+                            );
+
+            if( !accepted )
+               throw Errors.xxiCallFailed(
+                       CREATE_CALL_NAME,
+                       0L,
+                       U.nvl(retCode, -1),
+                       retInfo,
+                       null
+               );
+
+            /*
+             * И для RET_OK, и для RET_EXISTS PG обязан вернуть
+             * существующие идентификаторы.
+             */
+            if( reqId == null )
+               throw Errors.xxiCallFailed(
+                       CREATE_CALL_NAME,
+                       0L,
+                       retCode,
+                       "out parameter 'req_id' is null",
+                       null
+               );
+
+            if( itmId == null )
+               throw Errors.xxiCallFailed(
+                       CREATE_CALL_NAME,
+                       0L,
+                       retCode,
+                       "out parameter 'itm_id' is null",
+                       null
+               );
+
+            tc.commit();
+
+            return new CreateResult(reqId, itmId);
+         }
+      }
+      catch( Exception e )
+      {
+         tc.rollback();
+         throw e;
+      }
+   }
+
+   public CreateResult createRequest(
+           int infId,
+           Path zipPath,
+           List<String> fileNames
+   )
+   {
+      return createRequest(
+              infId,
+              zipPath,
+              fileNames,
+              null,
+              null,
+              null,
+              0,
+              false
+      );
    }
 }

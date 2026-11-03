@@ -11,11 +11,16 @@ import ru.inversion.edo.xxl.xxi.repo.InfRole;
 import ru.inversion.utils.U;
 
 import java.io.IOException;
-import java.nio.file.Files;
-import java.nio.file.Path;
+import java.io.UncheckedIOException;
+import java.nio.file.*;
+import java.nio.file.attribute.BasicFileAttributes;
+import java.nio.file.attribute.FileTime;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 import static java.nio.file.StandardCopyOption.REPLACE_EXISTING;
 
@@ -136,64 +141,206 @@ public class MI_0600_Scheduler implements SchedulingConfigurer
     * <p>
     * После успешного createRequest() PostgreSQL является source для дальнейшей отправки.
     */
-   private void captureBatch( InfConfig config, MI_0600_FileCollector.FileBatch batch )
+   private void captureBatch(
+           InfConfig config,
+           MI_0600_FileCollector.FileBatch batch
+   )
    {
-      List<String> fileNames =
-              batch.files()
-                      .stream()
-                      .map(path -> path.getFileName().toString())
-                      .toList();
+      List<String> fileNames = batch.files()
+              .stream()
+              .map(path -> path.getFileName().toString())
+              .toList();
 
-      Path zipPath = zipService.createZip(batch);
+      Set<String> registered =
+              repository.findRegisteredFileNames(
+                      config.infId(),
+                      fileNames
+              );
+
+      /*
+       * Эти файлы уже гарантированно зарегистрированы в PG.
+       * Имена бизнес-файлов по контракту уникальны.
+       */
+      cleanupRegisteredFiles(
+              config,
+              batch.files(),
+              registered
+      );
+
+      List<Path> newFiles = batch.files()
+              .stream()
+              .filter(path ->
+                      !registered.contains(path.getFileName().toString())
+              )
+              .toList();
+
+      if( newFiles.isEmpty() )
+         return;
+
+      List<String> newFileNames = newFiles
+              .stream()
+              .map(path -> path.getFileName().toString())
+              .toList();
+
+      MI_0600_FileCollector.FileBatch newBatch =
+              new MI_0600_FileCollector.FileBatch(
+                      newFiles,
+                      batch.startedAt(),
+                      batch.infId()
+              );
+
+      Path processedDir =
+              config.workDir().resolve(".processed");
+
+      Path zipPath =
+              zipService.createZip(newBatch, processedDir);
 
       final MI_0600_Repository.CreateResult created;
 
       try
       {
+         created = repository.createRequest(
+                 config.infId(),
+                 zipPath,
+                 newFileNames
+         );
+      }
+      catch( RuntimeException e )
+      {
          /*
-          * Зовем PG, где:
-          *   создаем запрос - create mi_req + create mi_0600 item с бизнес данными
-          *   сохраняем ZIP - конверт
-          *   делаем COMMIT
+          * PG не зарегистрировал batch.
+          * Исходники остаются на месте.
           */
-         created = repository.createRequest( config.infId(), zipPath, fileNames );
+         deleteFile(zipPath);
+         throw e;
+      }
 
-         /* Только после успешного COMMIT удаляем исходные файлы. */
-         deleteSourceFiles( batch.files(), config.infId(), created.reqId() );
 
-         /* Если стоит настройка копировать ZIP конверт в резервную папку и эта папка задана */
-         if( config.makeZipCopy() && config.zipCopyDir() != null )
+
+      /*
+       * Необязательная дополнительная копия ZIP.
+       * Сам ZIP уже есть и в PG, и в .processed.
+       */
+      if( config.makeZipCopy() &&
+              config.zipCopyDir() != null )
+      {
+         try
          {
-             try {
-                Files.copy( zipPath, config.zipCopyDir().resolve(zipPath.getFileName() ), REPLACE_EXISTING );
-             }
-             catch ( IOException e ) {
-                  /* при создании копии не падаем, сообщаем как о не критичной ошибке */
-                  log.warn( "Ошибка создания копии ZIP конверта из {} в папку {}, infId {} ", zipPath, config.zipCopyDir(), config.infId(), e );
-             }
+            Files.createDirectories(config.zipCopyDir());
+
+            Files.copy(
+                    zipPath,
+                    config.zipCopyDir().resolve(zipPath.getFileName()),
+                    REPLACE_EXISTING
+            );
          }
-
-      }
-      finally {
-
-         /*
-          * Этот ZIP промежуточный:
-          * после createRequest ZIP либо уже в PG,
-          * либо операция создания request завершилась ошибкой.
-          * Новый ZIP будет собран заново.
-          */
-         deleteTempZip(zipPath);
+         catch( IOException e )
+         {
+            log.warn(
+                    "MI_0600 ZIP backup failed: infId={}, zip={}",
+                    config.infId(),
+                    zipPath.getFileName(),
+                    e
+            );
+         }
       }
 
-      log.info (
-           "MI_0600 batch captured: infId={}, reqId={}, itmId={}, filesCount={}",
-           config.infId(),
-           created.reqId(),
-           created.itmId(),
-           batch.files().size()
+      cleanupProcessedSourceFiles(
+              config,
+              newFiles,
+              created.reqId()
+      );
+
+      log.info(
+              "MI_0600 batch captured: infId={}, reqId={}, itmId={}, zip={}, newFiles={}, skippedFiles={}",
+              config.infId(),
+              created.reqId(),
+              created.itmId(),
+              zipPath.getFileName(),
+              newFiles.size(),
+              registered.size()
       );
    }
 
+
+   private void deleteFile(Path file)
+   {
+      if( file == null )
+         return;
+
+      try {
+         Files.deleteIfExists(file);
+      }
+      catch( IOException e ) {
+         log.warn(
+                 "MI_0600 file cleanup failed: file={}",
+                 file,
+                 e
+         );
+      }
+   }
+
+   private void cleanupRegisteredFiles(
+           InfConfig config,
+           List<Path> files,
+           Set<String> registered
+   )
+   {
+      for( Path file : files )
+      {
+         if( !registered.contains(file.getFileName().toString()) )
+            continue;
+
+         deleteSourceFile(
+                 config.infId(),
+                 null,
+                 file,
+                 "already registered"
+         );
+      }
+   }
+
+   private void cleanupProcessedSourceFiles(
+           InfConfig config,
+           List<Path> files,
+           long reqId
+   )
+   {
+      for( Path file : files )
+      {
+         deleteSourceFile(
+                 config.infId(),
+                 reqId,
+                 file,
+                 "registered"
+         );
+      }
+   }
+
+
+   private void deleteSourceFile(
+           int infId,
+           Long reqId,
+           Path file,
+           String reason
+   )
+   {
+      try
+      {
+         Files.deleteIfExists(file);
+      }
+      catch( IOException e )
+      {
+         log.warn(
+                 "MI_0600 source cleanup failed: infId={}, reqId={}, file={}, reason={}",
+                 infId,
+                 reqId,
+                 file.getFileName(),
+                 reason,
+                 e
+         );
+      }
+   }
 
    /**
     * Отправляет накопленные в PG request, которым сейчас разрешена отправка.
@@ -217,30 +364,4 @@ public class MI_0600_Scheduler implements SchedulingConfigurer
    }
 
 
-   /** */
-   private void deleteSourceFiles( List<Path> files, long infId, long reqId )
-   {
-      for( Path file : files ) {
-         try {
-            Files.deleteIfExists(file);
-         }
-         catch( IOException e ) {
-            log.warn( "MI_0600 source file cleanup failed: infId={}, reqId={}, file={}", infId, reqId, file.getFileName(), e );
-         }
-      }
-   }
-
-
-   /** */
-   private void deleteTempZip(Path zipPath)
-   {
-      if( zipPath == null )
-          return;
-      try {
-         Files.deleteIfExists(zipPath);
-      }
-      catch( IOException e ) {
-         log.warn( "MI_0600 temporary ZIP cleanup failed: file={}", zipPath.getFileName(), e );
-      }
-   }
 }
