@@ -1,19 +1,16 @@
 spring:
   datasource:
-    url: ${DB_URL}?escapeSyntaxCallMode=callIfNoReturn
+    url: ${DB_URL} #?escapeSyntaxCallMode=callIfNoReturn
     username: ${DB_USER}
     password: ${DB_PASSWORD}
-    driver-class-name: org.postgresql.Driver
+    driver-class-name: ${DB_DRIVER}
 
     hikari:
       maximum-pool-size: 12
-      data-source-properties:
-        escapeSyntaxCallMode: callIfNoReturn
 
   output:
     ansi:
       enabled: always
-
 
   rabbitmq:
     addresses: amqp://rabbit.corp.inversion.ru:5672/cbsbus_pg
