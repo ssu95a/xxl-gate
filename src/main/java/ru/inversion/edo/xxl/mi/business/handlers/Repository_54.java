@@ -37,6 +37,8 @@ import java.util.zip.ZipFile;
 @Repository
 public class Repository_54 implements MiBusinessRepository {
 
+   private static final int INF_ID = 54;
+
    private static final URL DEF_XML = Repository_54.class.getResource("plsql/def.xml");
 
    private static final String g_call_Name = "MI_request_Sup.apply_Request";
@@ -51,13 +53,29 @@ public class Repository_54 implements MiBusinessRepository {
 
    @Override
    public Set<Integer> infIds() {
-      return Set.of(54);
+      return Set.of(INF_ID);
    }
+
+/*
+   :item_table,
+   :message_uuid,
+   :original_request_uuid,
+   :correlation_id,
+   :request_time,
+   :payload_text,
+   :req_id,
+   :itm_id,
+   :rsp_id,
+   :_return,
+   :ret_info
+*/
 
    /** */
    private Map<String,Object> prepareParameters( MiBusinessRequest request )
    {
       final Map<String,Object> p = new LinkedHashMap<>();
+
+      p.put( "inf_id", INF_ID );
 
       p.put( "message_uuid",   request.messageId() );
       p.put( "original_request_uuid",
@@ -73,7 +91,6 @@ public class Repository_54 implements MiBusinessRepository {
 
       return p;
    }
-
 
    /** */
    @Override
@@ -102,8 +119,11 @@ public class Repository_54 implements MiBusinessRepository {
 
       try {
 
-            try( IDataCall call = SQLCallBuilder.NEW(tc).url(DEF_XML)
-                    .name(g_call_Name).callBackParameters( ParametersByName.of(parameters) ).build().execute()
+            try( IDataCall call =
+                     SQLCallBuilder.NEW(tc)
+                        .url(DEF_XML).name(g_call_Name).callBackParameters( ParametersByName.of(parameters) )
+                     .build()
+                        .execute()
             )
             {
                retVal = call.getReturnValue();
