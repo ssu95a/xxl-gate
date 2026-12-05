@@ -9,23 +9,11 @@ import ru.inversion.edo.xxl.mi.business.MiBusinessRequestHandler;
 import ru.inversion.edo.xxl.mi.business.MiBusinessResult;
 import ru.inversion.edo.xxl.xxi.command.mi_0600.MI_0600_Repository;
 
-import java.nio.file.Path;
 import java.util.Map;
 import java.util.Set;
 
 
-/**
- * MI_0600.
- * <p>
- * Входящий файловый обмен:
- * <p>
- * MI
- *   -> XXL
- *   -> ZIP payload
- *   -> staging
- *   -> сохранение request + ZIP в XXI
- *   -> публикация файлов в RECEIVE_DIR
- */
+/** Регистрирует входящий ZIP для выдачи бизнес-модулю из MI_0600. */
 @Component
 @RequiredArgsConstructor
 public class Handler_600 implements MiBusinessRequestHandler
@@ -33,8 +21,6 @@ public class Handler_600 implements MiBusinessRequestHandler
    private static final Set<Integer> INF_IDS = Set.of( 602, 604, 612 );
 
    private final MI_0600_Repository repository;
-
-   private final MI_0600_UnzipService unzipService;
 
    /** */
    @Override
@@ -53,67 +39,20 @@ public class Handler_600 implements MiBusinessRequestHandler
 
       Integer infId = request.infId();
 
-      if( infId == null )
-         throw Errors.miBusinessPayloadBadFormat( "MI_0600 infId is null", request.dump() );
+      if( infId == null || !INF_IDS.contains(infId) )
+         throw Errors.miBusinessPayloadBadFormat( "MI_0600 unsupported incoming infId", request.dump() );
 
-
-      /*  RECEIVE_DIR задается отдельно для конкретного входящего inf_id. */
-      Path receiveDir = repository.getReceiveDir( infId );
-
-      /*
-       * Читаем входящий ZIP и полностью распаковываем во временную staging-директорию.
-       * RECEIVE_DIR на этом этапе еще не меняется.
-       */
-      MI_0600_UnzipService.PreparedZip prepared = unzipService.prepare( request, receiveDir );
-
-      try
-      {
-         /*
-          * Сохраняем входящий request и исходный ZIP в XXI.
-          *
-          * После успешного createRequest PostgreSQL
-          * является durable source исходного ZIP.
-          */
-         MI_0600_Repository.CreateResult created =
-                 repository.createIncomingRequest(
-                         infId,
-                         prepared.zipPath(),
-                         prepared.fileNames(),
-                         request.originalRequestId(),
-                         request.messageId()
-                 );
-
-         /*
-          * Только после успешного COMMIT в XXI публикуем распакованные файлы в RECEIVE_DIR.
-          */
-         unzipService.publish( prepared, receiveDir );
-
-
-         return MiBusinessResult.success(
-            request.requestId(),
-            MiBusinessResult.CODE_SUCCESS,
-            "MI_0600 files received",
-            Map.of(
-                   "req_id",  created.reqId(),
-                   "itm_id",  created.itmId(),
-                   "files_count", prepared.fileNames().size()
-            ),
-            Map.of()
-         );
-      }
-      finally
-      {
-         /*
-          * Удаляем временный ZIP и staging.
-          *
-          * Если createRequest упал, исходный ZIP
-          * еще не сохранен в PG, поэтому MI получит error
-          * и сможет повторить доставку.
-          *
-          * Если createRequest завершился успешно,
-          * ZIP уже хранится в XXI.
-          */
-         unzipService.cleanup(prepared);
-      }
+      var created = repository.createIncomingRequest(request);
+      return MiBusinessResult.success(
+         request.requestId(),
+         MiBusinessResult.CODE_SUCCESS,
+         "MI_0600 files received",
+         Map.of(
+            "req_id", created.reqId(),
+            "itm_id", created.itmId(),
+            "files_count", created.fileCount()
+         ),
+         Map.of()
+      );
    }
 }

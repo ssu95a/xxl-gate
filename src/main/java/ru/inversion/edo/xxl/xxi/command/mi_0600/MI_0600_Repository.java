@@ -2,6 +2,7 @@ package ru.inversion.edo.xxl.xxi.command.mi_0600;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.MediaType;
 import org.springframework.stereotype.Repository;
 import ru.inversion.datacall.IDataCall;
 import ru.inversion.datacall.SQLCallBuilder;
@@ -9,19 +10,19 @@ import ru.inversion.dataset.ParametersByName;
 import ru.inversion.dataset.SQLDataSet;
 import ru.inversion.dataset.impl.XXIDsDao;
 import ru.inversion.edo.xxl.error.Errors;
+import ru.inversion.edo.xxl.mi.business.MiBusinessRequest;
 import ru.inversion.edo.xxl.transport.PayloadDto;
 import ru.inversion.edo.xxl.util.Attrs;
 import ru.inversion.edo.xxl.xxi.db.XxiRepositoryExecutor;
 import ru.inversion.edo.xxl.xxi.repo.InfRole;
 import ru.inversion.tc.TaskContext;
-import ru.inversion.utils.S;
 import ru.inversion.utils.U;
 import ru.inversion.utils.io.RawBAOS;
 
-import javax.persistence.NamedNativeQueries;
-import javax.persistence.NamedNativeQuery;
+import java.io.BufferedInputStream;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.EOFException;
 import java.io.FilterOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -35,12 +36,11 @@ import java.nio.charset.StandardCharsets;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.CharsetEncoder;
 import java.nio.charset.Charset;
-import java.nio.file.Files;
-import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.sql.Statement;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -52,6 +52,8 @@ import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
+import java.util.zip.ZipException;
+import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
 
 /**
@@ -63,24 +65,16 @@ import java.util.zip.ZipOutputStream;
  * <p>
  * Входящий поток регистрируется через createIncomingRequest(...).
  */
-@NamedNativeQueries({
-      @NamedNativeQuery(
-            name = "MI_0600.getReceiveDir",
-            query = "select MI_prp.get_Inf_Property( ?, 'RECEIVE_DIR', null ) from dual"
-      ),
-      @NamedNativeQuery(
-            name = "MI_0600.getReceiveDir.pg",
-            query = "select MI_prp.get_Inf_Property( ?, 'RECEIVE_DIR', null )"
-      )
-})
 @Repository
 @RequiredArgsConstructor
 @Slf4j
 public class MI_0600_Repository
 {
    public record CreateResult(long reqId, long itmId, boolean existing) { }
+   public record IncomingResult(long reqId, long itmId, int fileCount) { }
 
    private record SourceFile(long intId, String filename) { }
+   private record IncomingArchive(long size, List<String> fileNames) { }
    private record CapturedZip(byte[] bytes, List<SourceFile> files)
    {
       List<String> fileNames()
@@ -94,8 +88,8 @@ public class MI_0600_Repository
    private static final String CREATE_CALL_NAME = "MI_0600.create_Request";
    private static final String PREPARE_PAYLOAD_OPERATION = "MI_0600.preparePayload";
    private static final String SEND_PENDING_OPERATION = "MI_0600.send_Pending";
-   private static final String GET_RECEIVE_DIR_OPERATION = "MI_0600.getReceiveDir";
    private static final String ZIP_MEDIA_TYPE = "application/zip";
+   private static final MediaType INCOMING_ZIP_MEDIA_TYPE = MediaType.parseMediaType(ZIP_MEDIA_TYPE);
 
    private static final int RET_OK = 0;
    private static final int RET_EXISTS = 4;
@@ -172,7 +166,8 @@ public class MI_0600_Repository
                   CreateResult created;
                   try(InputStream zipStream = new ByteArrayInputStream(zip.bytes()))
                   {
-                     ParametersByName args = createZipParameters(infId, zipName, zipStream, zip.bytes().length, zip.fileNames(), 1);
+                     ParametersByName args = createZipParameters(infId, zipName, zipStream, zip.bytes().length, zip.fileNames(), 1)
+                           .toParameters();
                      created = callCreateRequestNoCommit(tc, args, false);
                   }
 
@@ -379,13 +374,13 @@ public class MI_0600_Repository
       @Override public void close() throws IOException { flush(); }
    }
 
-   private static void validateZipEntryName(String name) throws IOException
+   private static void validateZipEntryName(String name) throws ZipException
    {
       if (name == null || name.isBlank() || name.length() > 300 ||
             name.equals(".") || name.equals("..") ||
             name.indexOf('/') >= 0 || name.indexOf('\\') >= 0 ||
             name.indexOf('\0') >= 0)
-         throw new IOException("MI_0600 unsafe XML filename: " + name);
+         throw new ZipException("MI_0600 unsafe ZIP filename: " + name);
    }
 
    /**
@@ -456,11 +451,11 @@ public class MI_0600_Repository
       }
    }
 
-   private static ParametersByName createZipParameters(
-         int infId, String zipName, InputStream zipData, int zipSize,
+   private static Attrs createZipParameters(
+         int infId, String zipName, InputStream zipData, Number zipSize,
          List<String> names, int createType)
    {
-      Attrs args = Attrs.create()
+      return Attrs.create()
             .put("inf_id", infId)
             .put("zip_name", zipName)
             .putSensitive("zip_data", zipData)
@@ -471,7 +466,6 @@ public class MI_0600_Repository
             .put("message_uuid", null)
             .put("ctaxreq_id", null)
             .put("create_type", createType);
-      return args.toParameters();
    }
 
    /** Ограничивает число записанных байтов до выделения дополнительной памяти. */
@@ -511,35 +505,6 @@ public class MI_0600_Repository
       catch (Exception rollbackFailure) {
          failure.addSuppressed(rollbackFailure);
       }
-   }
-
-   /** Директория публикации файлов входящего MI_0600 для inf_id 602/604/612. */
-   public Path getReceiveDir(int infId)
-   {
-      return db.execute(GET_RECEIVE_DIR_OPERATION,
-            U.toMap("inf_id", infId, "role", InfRole.Respondent.name()),
-            tc -> {
-               String sql = XXIDsDao.getNativeQuery(
-                     tc, MI_0600_Repository.class, GET_RECEIVE_DIR_OPERATION);
-               try (PreparedStatement ps = tc.getConnection().prepareStatement(sql)) {
-
-                  ps.setInt(1, infId);
-                  try (ResultSet rs = ps.executeQuery())
-                  {
-                     if (!rs.next())
-                        throw Errors.config("Не удалось получить RECEIVE_DIR для вида сведений " + infId, U.toMap("inf_id", infId, "role", InfRole.Respondent, "property", "RECEIVE_DIR") );
-
-                     String value = rs.getString(1);
-                     if( S.isNullOrEmpty(value))
-                         throw Errors.config("Для вида сведений " + infId + " не настроена директория приема", U.toMap("inf_id", infId, "role", InfRole.Respondent, "property", "RECEIVE_DIR"));
-
-                     try { return Path.of(value.trim()); }
-                     catch (InvalidPathException failure) {
-                        throw Errors.config("Для вида сведений " + infId + " некорректно настроена директория приема", failure, U.toMap("inf_id", infId, "role", InfRole.Respondent, "property", "RECEIVE_DIR"));                     }
-                  }
-               }
-            }
-            );
    }
 
    /**
@@ -656,58 +621,172 @@ public class MI_0600_Repository
       }
    }
 
-   /** */
-   public CreateResult createIncomingRequest( int infId, Path zipPath, List<String> fileNames, UUID originalRequestUuid, UUID messageUuid )
+   /** Сохраняет входящий ZIP и публикует его для бизнес-модуля одной транзакцией. */
+   public IncomingResult createIncomingRequest(MiBusinessRequest request)
    {
-      return createRequest(infId, zipPath, fileNames, originalRequestUuid, messageUuid, null, 0, true);
+      var payload = request.payload();
+      if (payload == null || payload.size() <= 0)
+         throw Errors.miBusinessPayloadBadFormat("MI_0600 ZIP payload is empty", request.dump());
+      if (payload.mediaType() == null || !INCOMING_ZIP_MEDIA_TYPE.isCompatibleWith(payload.mediaType()))
+         throw Errors.miBusinessPayloadBadFormat("Unsupported MI_0600 payload media type: " + payload.contentType(), request.dump());
+
+      UUID originalRequestUuid = request.originalRequestId();
+      UUID messageUuid = request.messageId();
+      UUID deliveryKey = originalRequestUuid != null ? originalRequestUuid : messageUuid;
+      if (deliveryKey == null)
+         throw Errors.miBusinessPayloadBadFormat("MI_0600 request UUID is missing", request.dump());
+
+      int infId = request.infId();
+      String zipName = "mi_0600_in_" + infId + "_" + deliveryKey + ".zip";
+
+      return db.execute("MI_0600.createIncomingRequest", request.dump(), tc -> {
+         try {
+            if (tc.getConnection().getAutoCommit())
+               tc.getConnection().setAutoCommit(false);
+
+            CreateResult created;
+            try (InputStream zipData = payload.openStream()) {
+               ParametersByName args = createZipParameters(infId, zipName, zipData, payload.size(), List.of(), 0)
+                     .put("original_request_uuid", originalRequestUuid)
+                     .put("message_uuid", messageUuid)
+                     .toParameters();
+
+               created = callCreateRequestNoCommit(tc, args, true);
+            }
+            catch (IOException failure) {
+               throw Errors.miBusinessRequestFailed("Не удалось прочитать входящий ZIP MI_0600", failure, request.dump());
+            }
+
+            int fileCount;
+            if (created.existing()) {
+               fileCount = existingArchiveFileCount(tc, created.itmId());
+            }
+            else {
+               // BLOB уже записан в этой транзакции. Читаем имена без повторной загрузки из транспорта.
+               IncomingArchive archive = readIncomingArchive(tc, created.itmId(), request);
+               publishIncomingArchive(tc, created.itmId(), archive);
+               fileCount = archive.fileNames().size();
+            }
+
+            tc.commit();
+            return new IncomingResult(created.reqId(), created.itmId(), fileCount);
+         }
+         catch (Exception failure) {
+            rollbackWithSuppressed(tc, failure);
+            throw failure;
+         }
+      });
    }
 
-   /** */
-   private CreateResult createRequest( int infId, Path zipPath, List<String> fileNames, UUID originalRequestUuid, UUID messageUuid, String cTaxReqId, int createType, boolean allowExists )
+   private static int existingArchiveFileCount(TaskContext tc, long itmId) throws SQLException
    {
-      if( zipPath == null || !Files.isRegularFile(zipPath) )
-          throw Errors.payloadBuildFailed( "ZIP file does not exist", null, U.toMap("inf_id", infId, "zip_file", zipPath == null ? null : zipPath.toString()) );
-
-      if( fileNames == null || fileNames.isEmpty() )
-          throw Errors.payloadBuildFailed("MI_0600 ZIP file list is empty", null, U.toMap("inf_id", infId, "zip_file", zipPath.toString()));
-
-      final long zipSize;
-
-      try {
-         zipSize = Files.size(zipPath);
+      String sql = "SELECT IZIP_FILES_COUNT FROM xxi.MI_0600 WHERE ITM_ID = ?";
+      try (PreparedStatement ps = tc.getConnection().prepareStatement(sql)) {
+         ps.setLong(1, itmId);
+         try (ResultSet rs = ps.executeQuery()) {
+            if (!rs.next())
+               throw new SQLException("MI_0600 item not found: itm_id=" + itmId);
+            return rs.getInt(1);
+         }
       }
-      catch (IOException failure) {
-         throw Errors.payloadBuildFailed("Не удалось определить размер ZIP", failure, U.toMap("inf_id", infId, "zip_file", zipPath.toString()));
-      }
+   }
 
-      try (InputStream zipData = Files.newInputStream(zipPath)) {
-         Attrs args = Attrs.create()
-               .put("inf_id", infId)
-               .put("zip_name", zipPath.getFileName().toString())
-               .putSensitive("zip_data", zipData)
-               .put("zip_size", zipSize)
-               .put("zip_files_count", fileNames.size())
-               .put("file_names", fileNames)
-               .put("original_request_uuid", originalRequestUuid)
-               .put("message_uuid", messageUuid)
-               .put("ctaxreq_id", cTaxReqId)
-               .put("create_type", createType);
+   private static IncomingArchive readIncomingArchive(TaskContext tc, long itmId, MiBusinessRequest request) throws SQLException
+   {
+      String length = tc.isPostgreSql() ? "OCTET_LENGTH" : "DBMS_LOB.GETLENGTH";
+      String sql = "SELECT " + length + "(BZIP_DATA), BZIP_DATA FROM xxi.MI_0600 WHERE ITM_ID = ?";
 
-         return db.execute(CREATE_CALL_NAME, args.toSafeMap(), tc -> {
-            try {
-               CreateResult result = callCreateRequestNoCommit(tc, args.toParameters(), allowExists);
-               tc.commit();
-               return result;
+      try (PreparedStatement ps = tc.getConnection().prepareStatement(sql)) {
+         ps.setLong(1, itmId);
+         try (ResultSet rs = ps.executeQuery()) {
+            if (!rs.next())
+               throw new SQLException("MI_0600 incoming archive not found: itm_id=" + itmId);
+
+            long size = rs.getLong(1);
+            if (size <= 0)
+               throw Errors.miBusinessPayloadBadFormat("MI_0600 ZIP payload is empty", request.dump());
+
+            try (InputStream source = rs.getBinaryStream(2)) {
+               return new IncomingArchive(size, incomingZipFileNames(source));
             }
-            catch (Exception failure) {
-               rollbackWithSuppressed(tc, failure);
-               throw failure;
+            catch (ZipException | IllegalArgumentException failure) {
+               throw Errors.miBusinessPayloadBadFormat("Некорректный ZIP payload MI_0600", failure, request.dump());
             }
-         });
+            catch (EOFException failure) {
+               throw Errors.miBusinessPayloadBadFormat("Неполный ZIP payload MI_0600", failure, request.dump());
+            }
+            catch (IOException failure) {
+               throw Errors.miBusinessRequestFailed("Не удалось прочитать сохранённый ZIP MI_0600", failure, request.dump());
+            }
+         }
       }
-      catch (IOException failure) {
-         throw Errors.payloadBuildFailed("Не удалось открыть ZIP для сохранения в XXI", failure,
-               U.toMap("inf_id", infId, "zip_file", zipPath.toString(), "zip_size", zipSize));
+   }
+
+   private static List<String> incomingZipFileNames(InputStream source) throws IOException
+   {
+      List<String> names = new ArrayList<>();
+      Set<Path> paths = new HashSet<>();
+
+      try (ZipInputStream zip = new ZipInputStream(new BufferedInputStream(source))) {
+         ZipEntry entry;
+         while ((entry = zip.getNextEntry()) != null) {
+            String name = entry.getName().replace('\\', '/');
+            Path path = Path.of(name).normalize();
+            if (name.isBlank() || path.isAbsolute() || name.length() > 1 && name.charAt(1) == ':'
+                  || path.startsWith("..") || path.toString().isBlank() || !paths.add(path))
+               throw new ZipException("MI_0600 unsafe or duplicate ZIP entry: " + entry.getName());
+
+            if (!entry.isDirectory()) {
+               String fileName = path.getFileName().toString().trim();
+               validateZipEntryName(fileName);
+               names.add(fileName);
+            }
+            // Читаем содержимое до конца, чтобы проверить размер и CRC записи.
+            zip.transferTo(OutputStream.nullOutputStream());
+         }
+      }
+
+      if (names.isEmpty())
+         throw new ZipException("MI_0600 ZIP contains no files");
+
+      return names;
+   }
+
+   private static void publishIncomingArchive(TaskContext tc, long itmId, IncomingArchive archive) throws SQLException
+   {
+      String insertName = "INSERT INTO xxi.MI_0600_F (ITM_ID, CZIP_FILE_NAME) VALUES (?, ?)";
+      try (PreparedStatement ps = tc.getConnection().prepareStatement(insertName)) {
+         List<String> distinctNames = archive.fileNames().stream().distinct().toList();
+         for (String fileName : distinctNames) {
+            ps.setLong(1, itmId);
+            ps.setString(2, fileName);
+            ps.addBatch();
+         }
+
+         int[] inserted = ps.executeBatch();
+         if (inserted.length != distinctNames.size())
+            throw new SQLException("MI_0600 file list was not written completely: itm_id=" + itmId);
+         for (int count : inserted) {
+            if (count != 1 && count != Statement.SUCCESS_NO_INFO)
+               throw new SQLException("MI_0600 could not insert a file name: itm_id=" + itmId);
+         }
+      }
+
+      String publish = """
+            UPDATE xxi.MI_0600
+               SET IZIP_SIZE = ?,
+                   IZIP_FILES_COUNT = ?,
+                   READY_AT = CURRENT_TIMESTAMP
+             WHERE ITM_ID = ?
+               AND READY_AT IS NULL
+               AND TAKEN_AT IS NULL
+            """;
+      try (PreparedStatement ps = tc.getConnection().prepareStatement(publish)) {
+         ps.setLong(1, archive.size());
+         ps.setInt(2, archive.fileNames().size());
+         ps.setLong(3, itmId);
+         if (ps.executeUpdate() != 1)
+            throw new SQLException("MI_0600 could not publish an incoming archive: itm_id=" + itmId);
       }
    }
 
