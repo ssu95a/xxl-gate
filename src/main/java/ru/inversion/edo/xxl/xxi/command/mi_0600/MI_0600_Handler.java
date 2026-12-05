@@ -53,7 +53,7 @@ public class MI_0600_Handler extends XxiCommandHandler implements XxiDirectComma
       PayloadDto payload = repository.preparePayload(context.reqId());
 
       return XxlMiEnvelope.xxiRequest(context)
-              .source (b ->b.module("mi_0606") )
+              .source (b ->b.module("mi_0600") )
               .payload(b -> b.contentType(payload.mediaType()).data(payload.data()).dataSize(payload.dataSize())).build();
    }
 

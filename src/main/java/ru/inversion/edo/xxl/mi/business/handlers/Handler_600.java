@@ -7,7 +7,7 @@ import ru.inversion.edo.xxl.error.Errors;
 import ru.inversion.edo.xxl.mi.business.MiBusinessRequest;
 import ru.inversion.edo.xxl.mi.business.MiBusinessRequestHandler;
 import ru.inversion.edo.xxl.mi.business.MiBusinessResult;
-import ru.inversion.edo.xxl.xxi.command.mi_0600.MI_0600_Repository;
+import ru.inversion.edo.xxl.xxi.command.mi_0600.MI_0600_IncomingRepository;
 
 import java.util.Map;
 import java.util.Set;
@@ -20,7 +20,7 @@ public class Handler_600 implements MiBusinessRequestHandler
 {
    private static final Set<Integer> INF_IDS = Set.of( 602, 604, 612 );
 
-   private final MI_0600_Repository repository;
+   private final MI_0600_IncomingRepository repository;
 
    /** */
    @Override

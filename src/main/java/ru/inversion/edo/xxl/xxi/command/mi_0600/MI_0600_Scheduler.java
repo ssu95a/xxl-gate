@@ -19,7 +19,6 @@ import java.util.concurrent.ConcurrentHashMap;
  *
  * Интервал запуска хранится в MI_PRP (WSP=600, SCAN_DELAY).
  * Настройки отдельных видов сведений читаются через InfConfig из БД.
- * Исходящий поток не использует SEND_DIR и временные ZIP-файлы.
  */
 @Configuration
 @ConditionalOnProperty(name = "xxl.mi-0600.scheduler.enabled", havingValue = "true", matchIfMissing = true)
