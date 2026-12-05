@@ -147,7 +147,7 @@ public class Handler_607 implements MiBusinessRequestHandler
                  result.duplicate() ? Repository_607.DUPLICATE_REQUEST : Errors.ResultCode.XXI_CALL_FAILED,
                  result.retInfo(),
                  U.toMap(
-                  "error_layer", location.startsWith("RD_PKG.") ? "RSD" : "XXI_DATABASE_API",
+                  "error_layer", ErrorDiagnostics.oracleLayer(result.retInfo(), location),
                   "error_location", location,
                   "operation", "MI_0607_Api.process_Document_Received",
                   "inf_id", infId,

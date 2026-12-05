@@ -16,6 +16,8 @@ public final class ErrorDiagnostics
    private static final Pattern ORACLE_ERROR = Pattern.compile("\\bORA-\\d{5}\\b");
    private static final Pattern ORACLE_FRAME = Pattern.compile("ORA-06512:[^\\r\\n]*?\"([^\"]+)\"[^\\r\\n]*?(\\d+)\\s*$", Pattern.MULTILINE);
    private static final Pattern REPORTED_LOCATION = Pattern.compile("(?:^|;\\s*)location=([\\w.$:#-]+)");
+   private static final Pattern REPORTED_LAYER = Pattern.compile("(?:^|;\\s*)layer=(XXI|XXL)(?=;|$)", Pattern.MULTILINE);
+   private static final Pattern XXI_PACKAGE = Pattern.compile("^(?:XXI\\.)?RD_PKG(?:[.:]|$)", Pattern.CASE_INSENSITIVE);
    private static final List<String> FIELDS = List.of(
          "error_layer", "error_location", "entity_type", "entity_id", "namespace", "operation", "phase", "handler",
          "wsp_id", "inf_id", "inf_namespace", "request_type", "query_type", "doc_type", "file_type", "file_name",
@@ -99,11 +101,11 @@ public final class ErrorDiagnostics
             fields.putIfAbsent("sql_state", cause.sqlState());
       }
 
-      boolean oracle = primary.stream().anyMatch(c -> c.vendorCode() != null && isOracle(c.message()));
+      boolean oracle = oracleLocations.length > 0 || primary.stream().anyMatch(c -> c.vendorCode() != null
+            && (isOracle(c.message()) || c.location() != null && c.location().startsWith("oracle.jdbc.")));
       boolean postgres = primary.stream().anyMatch(c -> c.type().startsWith("org.postgresql."));
       if (failure != null)
       {
-         fields.putIfAbsent("error_layer", oracle ? "ORACLE" : postgres ? "POSTGRESQL" : layer(failure));
          String location = primary.stream().map(Cause::message).map(ErrorDiagnostics::reportedLocation)
                .filter(java.util.Objects::nonNull).findFirst().orElse(null);
          if (location == null && oracleLocations.length > 0)
@@ -117,6 +119,15 @@ public final class ErrorDiagnostics
          }
          if (location != null)
             fields.putIfAbsent("error_location", location);
+
+         String origin = postgres ? "POSTGRESQL" : layer(failure);
+         if (!postgres && (oracle || failure instanceof XXLException exception
+               && exception.getNamespace().layer() == XXLException.Layer.XXI))
+         {
+            origin = primary.stream().map(Cause::message).map(ErrorDiagnostics::reportedLayer)
+                  .filter(java.util.Objects::nonNull).findFirst().orElse(oracleLayer(null, location));
+         }
+         fields.putIfAbsent("error_layer", origin);
       }
 
       if (oracleLocations.length > 0)
@@ -134,6 +145,24 @@ public final class ErrorDiagnostics
       return matcher.find() ? matcher.group(1) : null;
    }
 
+   public static String oracleLayer(String message, String location)
+   {
+      String reported = reportedLayer(message);
+      if (reported != null)
+         return reported;
+
+      return location != null && XXI_PACKAGE.matcher(location).find() ? "XXI" : "XXL";
+   }
+
+   private static String reportedLayer(String message)
+   {
+      if (message == null)
+         return null;
+
+      var matcher = REPORTED_LAYER.matcher(message);
+      return matcher.find() ? matcher.group(1) : null;
+   }
+
    private static boolean isOracle(String message)
    {
       return message != null && ORACLE_ERROR.matcher(message).find();
@@ -146,7 +175,6 @@ public final class ErrorDiagnostics
 
       return switch (exception.getNamespace().layer()) {
          case DB -> "DATABASE";
-         case XXI -> "XXI_DATABASE_API";
          case MI_TRANSPORT -> "MI_TRANSPORT";
          default -> "XXL";
       };
