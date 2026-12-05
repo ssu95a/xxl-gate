@@ -16,6 +16,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
+import ru.inversion.edo.xxl.error.ErrorDiagnostics;
 import ru.inversion.edo.xxl.error.Errors;
 import ru.inversion.edo.xxl.error.XXLException;
 import ru.inversion.edo.xxl.error.XXLExceptionLogger;
@@ -139,15 +140,21 @@ public class Handler_607 implements MiBusinessRequestHandler
       // Штатные отказы завершают обработку без повтора доставки.
       if(!result.success())
       {
+         String location = U.nvl(ErrorDiagnostics.reportedLocation(result.retInfo()),
+               "MI_0607_Api.process_Document_Received");
          return MiBusinessResult.error(
                  request.requestId(),
                  result.duplicate() ? Repository_607.DUPLICATE_REQUEST : Errors.ResultCode.XXI_CALL_FAILED,
                  result.retInfo(),
                  U.toMap(
+                  "error_layer", location.startsWith("RD_PKG.") ? "RSD" : "XXI_DATABASE_API",
+                  "error_location", location,
+                  "operation", "MI_0607_Api.process_Document_Received",
                   "inf_id", infId,
                   "req_id", result.reqId(),
                   "itm_id", result.itmId(),
                   "task_id", payload.taskId(),
+                  "doc_type", payload.docType(),
                   "file_name", payload.fileName(),
                   "base_id", result.baseId(),
                   "file_type", result.fileType(),

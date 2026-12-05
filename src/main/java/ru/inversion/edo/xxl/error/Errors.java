@@ -6,6 +6,8 @@ import ru.inversion.utils.S;
 import ru.inversion.utils.U;
 
 import java.sql.SQLException;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
@@ -414,7 +416,8 @@ public final class Errors
    private static String dbMessage( String operation, Throwable failure)
    {
       Throwable current = failure;
-      while( current != null)
+      var seen = Collections.newSetFromMap(new IdentityHashMap<Throwable, Boolean>());
+      while( current != null && seen.add(current) )
       {
          if( current instanceof SQLException && !S.isNullOrEmpty(current.getMessage()) )
             return current.getMessage();
@@ -434,7 +437,7 @@ public final class Errors
          dbMessage( operation, cause ),
          cause,
          LogPolicy.ERROR_WITH_STACK,
-         Attrs.merge( attributes, U.toMap("operation", operation) )
+         Attrs.merge( U.toMap("operation", operation), attributes )
       );
    }
 

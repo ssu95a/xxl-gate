@@ -1,5 +1,6 @@
 package ru.inversion.edo.xxl.mi.business;
 
+import ru.inversion.edo.xxl.error.ErrorDiagnostics;
 import ru.inversion.utils.IDumpable;
 import ru.inversion.utils.S;
 
@@ -81,6 +82,9 @@ public record MiBusinessResult(
       {
          properties.put( "attribute_keys", attributes.keySet() );
          properties.put( "attribute_count",attributes.size() );
+         if (!success())
+            properties.putAll(ErrorDiagnostics.context(attributes));
+
          for (String key : PAYLOAD_DIAGNOSTICS) {
             Object value = attributes.get(key);
             if (value != null)
