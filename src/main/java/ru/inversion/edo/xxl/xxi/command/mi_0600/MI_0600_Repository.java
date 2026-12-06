@@ -35,7 +35,6 @@ import java.nio.charset.Charset;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.Set;
@@ -551,27 +550,6 @@ public class MI_0600_Repository
       }
 
       return result.buf();
-   }
-
-   /** */
-   public Duration getScanDelay()
-   {
-      return db.execute("getScanDelay", Collections.emptyMap(), tc -> {
-         List<Mi0600ScanDelay> rows =
-               new SQLDataSet<>(tc, Mi0600ScanDelay.class)
-                     .queryAllRows()
-                     .execute()
-                     .getRows();
-
-         if (rows.size() != 1)
-            throw Errors.config(
-                  "MI_0600 SCAN_DELAY query must return exactly one row",
-                  U.toMap("rows", rows.size())
-            );
-
-         Long minutes = rows.get(0).getScanDelay();
-         return minutes == null ? Duration.ofMinutes(5) : Duration.ofMinutes(minutes);
-      });
    }
 
    /** */
