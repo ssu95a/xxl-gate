@@ -23,7 +23,6 @@ public class MI_0600_Scheduler
 {
    private static final Set<Integer> OUTGOING_INF_IDS = Set.of(601, 603, 611);
    private static final String SCAN_INTERVAL = "${xxl.mi-0600.scheduler.fixed-delay:PT5M}";
-   private static final int MAX_SAFE_ZIP_BYTES = 128 * 1024 * 1024;
 
    private final MI_0600_Repository repository;
 
@@ -92,7 +91,6 @@ public class MI_0600_Scheduler
          warnedMissingRoutes.remove(config.infId());
 
          try {
-            validateConfig(config);
             captureInf(config, route);
          }
          catch( Exception e )
@@ -105,27 +103,17 @@ public class MI_0600_Scheduler
       }
    }
 
-   /**
-    * Проверяем только ресурсные ограничения обработки batch.
-    * SQL-предикат администрируется в БД и выполняется PostgreSQL без
-    * предварительного разбора или переписывания на стороне Java.
-    */
-   private void validateConfig(InfConfig config)
-   {
-      if( config.captureMaxFiles() < 1 || config.captureMaxFiles() > 1000 ||
-            config.captureMaxXmlBytes() < 1 ||
-            config.captureMaxZipBytes() < 1 || config.captureMaxZipBytes() > MAX_SAFE_ZIP_BYTES ||
-            config.captureMaxBatches() < 1 || config.captureMaxBatches() > 1000 )
-         throw new IllegalArgumentException("Недопустимые ограничения batch MI_0600");
-   }
-
    /** */
    private void captureInf(InfConfig config, String predicate)
    {
+      int maxBatches = config.captureMaxBatches();
+      if (maxBatches < 1 || maxBatches > 1000)
+         throw new IllegalArgumentException("MI_0600 captureMaxBatches must be 1..1000");
+
       int capturedFiles = 0;
       int capturedBatches = 0;
 
-      for( int i = 0; i < config.captureMaxBatches(); i++ )
+      for (int i = 0; i < maxBatches; i++)
       {
          // Каждый вызов открывает свой TaskContext: SELECT FOR UPDATE SKIP LOCKED,
          // ZIP, регистрация MI_REQ, rec_state=1, затем единый COMMIT.
