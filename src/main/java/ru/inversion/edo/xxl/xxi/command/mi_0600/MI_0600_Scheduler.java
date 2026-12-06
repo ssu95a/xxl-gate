@@ -30,18 +30,13 @@ public class MI_0600_Scheduler
    private final Set<Integer> warnedMissingRoutes = ConcurrentHashMap.newKeySet();
 
    /**
-    * Сначала отправляем уже зарегистрированные запросы, затем регистрируем
-    * новую порцию XML.
-    * <p>
-    * Новые запросы отправляются на следующем запуске.
+    * Регистрирует новую порцию XML. На PostgreSQL сначала отправляет
+    * накопленные запросы и ответы.
     */
    @Scheduled(fixedDelayString = SCAN_INTERVAL, initialDelayString = SCAN_INTERVAL)
    void run()
    {
-      /* Отправил старое */
       sendPending();
-
-      /* Готовим новое */
       capturePending();
    }
 

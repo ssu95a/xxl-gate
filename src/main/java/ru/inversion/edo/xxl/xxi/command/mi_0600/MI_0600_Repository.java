@@ -560,7 +560,7 @@ public class MI_0600_Repository
       return db.execute("loadInfConfigs", U.toMap("role", role.name()),tc -> new SQLDataSet<>(tc, InfConfig.class).wherePredicat("initiator_cd=" + role.code()).queryAllRows().execute().getRows());
    }
 
-   /** */
+   /** Периодическая отправка через пакет PostgreSQL. */
    public void sendPending()
    {
       db.execute(SEND_PENDING_OPERATION, Collections.emptyMap(), this::callSendPending);
@@ -569,17 +569,18 @@ public class MI_0600_Repository
    /** */
    private Void callSendPending(TaskContext tc) throws Exception
    {
-      try {
-         try (IDataCall call = SQLCallBuilder.NEW(tc).url(DEF_XML)
-               .name(SEND_PENDING_OPERATION).build().execute()) {
-            Integer retCode = call.getReturnValue();
-            String retInfo = call.get("ret_info");
-            if (retCode == null || retCode != 0)
-               throw Errors.xxiCallFailed(SEND_PENDING_OPERATION, 0L,
-                     U.nvl(retCode, -1), retInfo, null);
-            tc.commit();
-            return null;
-         }
+      if (!tc.isPostgreSql())
+         return null;
+
+      try (IDataCall call = SQLCallBuilder.NEW(tc).url(DEF_XML)
+            .name(SEND_PENDING_OPERATION).build().execute()) {
+         Integer retCode = call.getReturnValue();
+         String retInfo = call.get("ret_info");
+         if (retCode == null || retCode != 0)
+            throw Errors.xxiCallFailed(SEND_PENDING_OPERATION, 0L,
+                  U.nvl(retCode, -1), retInfo, null);
+         tc.commit();
+         return null;
       }
       catch (Exception failure) {
          rollbackWithSuppressed(tc, failure);
