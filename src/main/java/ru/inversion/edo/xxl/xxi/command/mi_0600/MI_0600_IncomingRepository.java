@@ -5,16 +5,21 @@ import org.springframework.http.MediaType;
 import org.springframework.stereotype.Repository;
 import ru.inversion.dataset.ParametersByName;
 import ru.inversion.edo.xxl.error.Errors;
+import ru.inversion.edo.xxl.mi.business.MiBusinessPayload;
 import ru.inversion.edo.xxl.mi.business.MiBusinessRequest;
 import ru.inversion.edo.xxl.xxi.db.XxiRepositoryExecutor;
 import ru.inversion.tc.TaskContext;
 
+import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.sql.Array;
+import java.sql.CallableStatement;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.sql.Types;
 import java.util.List;
 import java.util.UUID;
 
@@ -32,6 +37,9 @@ public class MI_0600_IncomingRepository
    private record IncomingArchive(long size, List<String> fileNames) { }
 
    private static final MediaType ZIP_MEDIA_TYPE = MediaType.parseMediaType("application/zip");
+   private static final String RECEIVE_ARCHIVE = "XXI.MI_0600_INBOX_API.RECEIVE_ARCHIVE";
+   private static final String RECEIVE_ARCHIVE_SQL = "{call " + RECEIVE_ARCHIVE
+         + "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)}";
 
    private final XxiRepositoryExecutor db;
 
@@ -58,38 +66,106 @@ public class MI_0600_IncomingRepository
             if (tc.getConnection().getAutoCommit())
                tc.getConnection().setAutoCommit(false);
 
-            MI_0600_Repository.CreateResult created;
-            try (InputStream zipData = payload.openStream()) {
-               ParametersByName args = createZipParameters(infId, zipName, zipData, payload.size(), List.of(), 0)
-                     .put("original_request_uuid", originalRequestUuid)
-                     .put("message_uuid", messageUuid)
-                     .toParameters();
-
-               created = callCreateRequestNoCommit(tc, args, true);
-            }
-            catch (IOException failure) {
-               throw Errors.miBusinessRequestFailed("Не удалось прочитать входящий ZIP MI_0600", failure, request.dump());
-            }
-
-            int fileCount;
-            if (created.existing()) {
-               fileCount = existingArchiveFileCount(tc, created.itmId());
-            }
-            else {
-               // BLOB уже записан в этой транзакции. Читаем имена без повторной загрузки из транспорта.
-               IncomingArchive archive = readIncomingArchive(tc, created.itmId(), request);
-               publishIncomingArchive(tc, created.itmId(), archive);
-               fileCount = archive.fileNames().size();
-            }
-
+            IncomingResult result = tc.isPostgreSql()
+                  ? createPostgresRequest(tc, request, zipName)
+                  : receiveOracleArchive(tc, request, zipName);
             tc.commit();
-            return new IncomingResult(created.reqId(), created.itmId(), fileCount);
+            return result;
          }
          catch (Exception failure) {
             rollbackWithSuppressed(tc, failure);
             throw failure;
          }
       });
+   }
+
+   private static IncomingResult receiveOracleArchive(TaskContext tc, MiBusinessRequest request, String zipName)
+         throws Exception
+   {
+      byte[] bytes;
+      try (InputStream stream = request.payload().openStream()) {
+         bytes = stream.readAllBytes();
+      }
+      catch (IOException failure) {
+         throw Errors.miBusinessRequestFailed("Не удалось прочитать входящий ZIP MI_0600", failure, request.dump());
+      }
+
+      List<String> fileNames = readFileNames(bytes, request);
+      List<String> distinctNames = fileNames.stream().distinct().toList();
+
+      try (CallableStatement call = tc.getConnection().prepareCall(RECEIVE_ARCHIVE_SQL);
+           InputStream zipData = new ByteArrayInputStream(bytes)) {
+         Array names = tc.dialect().createArray(tc, "SYS.ODCIVARCHAR2LIST", distinctNames);
+         try (AutoCloseable freeNames = names::free) {
+            call.setInt(1, request.infId());
+            call.setString(2, zipName);
+            call.setBlob(3, zipData, bytes.length);
+            call.setLong(4, bytes.length);
+            call.setInt(5, fileNames.size());
+            call.setArray(6, names);
+            call.setString(7, uuidText(request.originalRequestId()));
+            call.setString(8, uuidText(request.messageId()));
+            call.registerOutParameter(9, Types.NUMERIC);
+            call.registerOutParameter(10, Types.NUMERIC);
+            call.registerOutParameter(11, Types.NUMERIC);
+            call.registerOutParameter(12, Types.NUMERIC);
+            call.registerOutParameter(13, Types.VARCHAR);
+            call.execute();
+            return readReceiveResult(call);
+         }
+      }
+   }
+
+   private static String uuidText(UUID uuid)
+   {
+      return uuid == null ? null : uuid.toString();
+   }
+
+   private static IncomingResult readReceiveResult(CallableStatement call) throws SQLException
+   {
+      int code = call.getInt(12);
+      boolean missingCode = call.wasNull();
+      String info = call.getString(13);
+      long reqId = call.getLong(9);
+      if (missingCode || (code != 0 && code != 4))
+         throw Errors.xxiCallFailed(RECEIVE_ARCHIVE, reqId, missingCode ? -1 : code, info);
+
+      long itmId = call.getLong(10);
+      int savedCount = call.getInt(11);
+      if (reqId <= 0 || itmId <= 0 || call.wasNull() || savedCount < 0)
+         throw Errors.xxiCallFailed(RECEIVE_ARCHIVE, reqId, code,
+               "Invalid RECEIVE_ARCHIVE output: req_id=" + reqId + ", itm_id=" + itmId
+                     + ", saved_files_count=" + savedCount + ", ret_info=" + info);
+
+      return new IncomingResult(reqId, itmId, savedCount);
+   }
+
+   private static IncomingResult createPostgresRequest(TaskContext tc, MiBusinessRequest request, String zipName)
+         throws SQLException
+   {
+      MiBusinessPayload payload = request.payload();
+      MI_0600_Repository.CreateResult created;
+      try (InputStream zipData = payload.openStream()) {
+         ParametersByName args = createZipParameters(request.infId(), zipName, zipData, payload.size(), List.of(), 0)
+               .put("original_request_uuid", request.originalRequestId())
+               .put("message_uuid", request.messageId())
+               .toParameters();
+         created = callCreateRequestNoCommit(tc, args, true);
+      }
+      catch (IOException failure) {
+         throw Errors.miBusinessRequestFailed("Не удалось прочитать входящий ZIP MI_0600", failure, request.dump());
+      }
+
+      int fileCount;
+      if (created.existing()) {
+         fileCount = existingArchiveFileCount(tc, created.itmId());
+      }
+      else {
+         IncomingArchive archive = readIncomingArchive(tc, created.itmId(), request);
+         publishIncomingArchive(tc, created.itmId(), archive);
+         fileCount = archive.fileNames().size();
+      }
+      return new IncomingResult(created.reqId(), created.itmId(), fileCount);
    }
 
    private static int existingArchiveFileCount(TaskContext tc, long itmId) throws SQLException
@@ -107,9 +183,7 @@ public class MI_0600_IncomingRepository
 
    private static IncomingArchive readIncomingArchive(TaskContext tc, long itmId, MiBusinessRequest request) throws SQLException
    {
-      boolean postgres = tc.isPostgreSql();
-      String length = postgres ? "OCTET_LENGTH" : "DBMS_LOB.GETLENGTH";
-      String sql = "SELECT " + length + "(BZIP_DATA), BZIP_DATA FROM xxi.MI_0600 WHERE ITM_ID = ?";
+      String sql = "SELECT OCTET_LENGTH(BZIP_DATA), BZIP_DATA FROM xxi.MI_0600 WHERE ITM_ID = ?";
 
       try (PreparedStatement ps = tc.getConnection().prepareStatement(sql)) {
          ps.setLong(1, itmId);
@@ -121,16 +195,18 @@ public class MI_0600_IncomingRepository
             if (size <= 0)
                throw Errors.miBusinessPayloadBadFormat("MI_0600 ZIP payload is empty", request.dump());
 
-            try {
-               List<String> fileNames = postgres
-                     ? Mi0600ZipReader.fileNames(rs.getBytes(2))
-                     : Mi0600ZipReader.fileNames(rs.getBlob(2), size);
-               return new IncomingArchive(size, fileNames);
-            }
-            catch (IOException | IllegalArgumentException failure) {
-               throw Errors.miBusinessPayloadBadFormat("Некорректный ZIP payload MI_0600", failure, request.dump());
-            }
+            return new IncomingArchive(size, readFileNames(rs.getBytes(2), request));
          }
+      }
+   }
+
+   private static List<String> readFileNames(byte[] bytes, MiBusinessRequest request)
+   {
+      try {
+         return Mi0600ZipReader.fileNames(bytes);
+      }
+      catch (IOException | IllegalArgumentException failure) {
+         throw Errors.miBusinessPayloadBadFormat("Некорректный ZIP payload MI_0600", failure, request.dump());
       }
    }
 
