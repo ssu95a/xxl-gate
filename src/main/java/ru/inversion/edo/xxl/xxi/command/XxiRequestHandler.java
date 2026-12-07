@@ -1,12 +1,10 @@
 package ru.inversion.edo.xxl.xxi.command;
 
 import jakarta.annotation.Nonnull;
-import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import ru.inversion.cbsbus.amqp.spring.handler.RequestHandler;
 import ru.inversion.edo.xxl.xxi.protocol.XXLRequest;
 import ru.inversion.edo.xxl.xxi.protocol.XXLResponse;
-import ru.inversion.edo.xxl.xxi.protocol.*;
 import ru.inversion.edo.xxl.util.log.XxlLog;
 
 /**
@@ -22,9 +20,13 @@ import ru.inversion.edo.xxl.util.log.XxlLog;
  * </ul>
  */
 @Component
-@RequiredArgsConstructor
 public class XxiRequestHandler implements RequestHandler<XXLRequest, XXLResponse> {
     private final XxiCommandDispatcher dispatcher;
+
+    public XxiRequestHandler(XxiCommandDispatcher dispatcher) {
+        this.dispatcher = dispatcher;
+    }
+
     @Nonnull
     @Override
     public XXLResponse handleRequest( @Nonnull XXLRequest request)

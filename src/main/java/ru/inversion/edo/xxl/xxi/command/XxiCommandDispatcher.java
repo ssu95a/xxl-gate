@@ -5,6 +5,7 @@ import org.springframework.stereotype.Component;
 import ru.inversion.edo.xxl.xxi.protocol.XXLRequest;
 import ru.inversion.edo.xxl.xxi.protocol.XXLResponse;
 import ru.inversion.edo.xxl.error.XXLExceptionMapper;
+import ru.inversion.edo.xxl.util.Attrs;
 
 /**
  * <h5>Dispatcher команд XXI -> XXL.</h5>
@@ -41,20 +42,32 @@ public class XxiCommandDispatcher {
    private final XxiResponseHandler responseHandler;
 
    public XXLResponse dispatch( XXLRequest request ) {
+      Attrs context = Attrs.of("operation", "XxiCommandDispatcher.dispatch").put("phase", "validate_command");
 
       try {
+         if (request != null)
+            context.putIfNotNull("request_type", request.getAction())
+                  .putIfNotNull("inf_id", request.getInfId())
+                  .putIfNotNull("req_id", request.getRequestId())
+                  .putIfNotNull("itm_id", request.getItemId())
+                  .putIfNotNull("rsp_id", request.getResponseId())
+                  .putIfNotNull("external_uuid", request.getExternalUuid())
+                  .putIfNotNull("call_uuid", request.getCallUuid())
+                  .putIfNotNull("correlation_id", request.getCorrelationId());
 
          // Проверяем request из XXI, пришел из очереди multi-bus
          validator.validate( request );
 
-         //Формируем пару ВС + команда
+         // Формируем пару ВС + команда
          final XxiCommandKey command = new XxiCommandKey( request.getInfId(), request.getAction() );
 
          // Если не отправка запроса,
          // то идем по другой ветке - direct command
          if( !XxiRequestValidator.ACTION_SEND.equals( command.action() ) )
          {
+            context.put("phase", "select_direct_handler");
             XxiDirectCommandHandler handler = xxiHandlerRegistry.getDirectHandler(command);
+            context.put("phase", "handle_direct_command").put("handler", handler.getClass().getName());
             return handler.handleDirect( command, request );
          }
 
@@ -62,30 +75,35 @@ public class XxiCommandDispatcher {
          // Здесь заканчиваем!
          if( "response".equalsIgnoreCase(request.getMessageType()) )
          {
+            context.put("phase", "send_response").put("handler", responseHandler.getClass().getName());
             return responseHandler.send(request);
          }
 
          // Контекст для вызова обработчика запроса из XXI
-         XxiCommandContext context = contextFactory.create( request );
+         context.put("phase", "load_request_context");
+         XxiCommandContext commandContext = contextFactory.create( request );
+         context.merge(commandContext.parameters()).put("phase", "validate_request_status");
 
          // Оцениваем данные пришедшие в запросе
          // + состояния реального объекта из БД.
          // Проверка статуса запросов
-         XXLResponse response = context.makeResponseOrNull();
+         XXLResponse response = commandContext.makeResponseOrNull();
 
          //если статус не подходит для работы, сразу выходим
          if( response != null )
              return response;
 
          // если есть ошибки, то выходим по Exception
-         context.checkSendAllowed( );
+         commandContext.checkSendAllowed( );
 
-         final XxiCommandHandler handler = xxiHandlerRegistry.getXxiCommandHandler( context.wspId() );
+         context.put("phase", "select_send_handler");
+         final XxiCommandHandler handler = xxiHandlerRegistry.getXxiCommandHandler(commandContext.wspId(), commandContext.infId());
 
-         return handler.send(context);
+         context.put("phase", "send_request").put("handler", handler.getClass().getName());
+         return handler.send(commandContext);
 
       } catch (Exception e) {
-         return exceptionMapper.toXXLResponse( e );
+         return exceptionMapper.toXXLResponse(e, context.toMap());
       }
    }
 }

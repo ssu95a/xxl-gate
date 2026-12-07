@@ -6,6 +6,8 @@ import org.springframework.stereotype.Component;
 import ru.inversion.mi.transport.async.ReceivedMessage;
 import ru.inversion.edo.xxl.error.Errors;
 import ru.inversion.edo.xxl.error.XXLException;
+import ru.inversion.edo.xxl.error.XXLExceptionLogger;
+import ru.inversion.edo.xxl.util.Attrs;
 import ru.inversion.utils.U;
 
 import java.util.LinkedHashMap;
@@ -41,9 +43,14 @@ public class MiAsyncResponseDispatcher {
 
    public ProcessResult dispatch(ReceivedMessage message)
    {
+      Attrs context = Attrs.create()
+            .put("operation", "MiAsyncResponseDispatcher.dispatch")
+            .put("phase", "parse_response");
       try {
+         context.merge(MiAsyncResponse.messageParameters(message));
 
          MiAsyncResponse response = parser.parse(message);
+         context.merge(response.parameters()).put("phase", "select_handler");
 
          log.info (
                  "MI async response parsed: kind={}, infId={}, originalRequestId={}, itemCount={}, errorCount={}",
@@ -55,6 +62,7 @@ public class MiAsyncResponseDispatcher {
          );
 
          MiAsyncResponseHandler handler = findHandler(response);
+         context.put("handler", handler.getClass().getName()).put("phase", "handle_response");
 
          log.info ( "MI async response handler selected: handler={}, kind={}, infId={}", handler.getClass().getSimpleName(), response.kind(), response.infId() );
 
@@ -70,7 +78,7 @@ public class MiAsyncResponseDispatcher {
          return result;
 
       } catch (Exception exception) {
-         return toProcessResult(exception);
+         return toProcessResult(exception, context.toMap());
       }
    }
 
@@ -89,13 +97,13 @@ public class MiAsyncResponseDispatcher {
 
 
    /** */
-   private ProcessResult toProcessResult( Exception failure )
+   private ProcessResult toProcessResult( Exception failure, Map<String, Object> context )
    {
       XXLException exception = normalize(failure);
 
-      logException(exception);
+      XXLExceptionLogger.log(log, exception, "MI async response failure", context);
 
-      Map<String, Object> parameters = new LinkedHashMap<>();
+      Map<String, Object> parameters = new LinkedHashMap<>(context);
 
       parameters.put( "namespace", exception.getNamespace().name() );
 
@@ -137,18 +145,4 @@ public class MiAsyncResponseDispatcher {
    }
 
 
-   /** */
-   private void logException( XXLException exception )
-   {
-      if( exception.getLogPolicy() == Errors.LogPolicy.WARN_NO_STACK )
-      {
-         log.warn( "MI async response failure: " + "namespace={}, resultCode={}, " + "message={}, params={}",
-                   exception.getNamespace(), exception.getResultCode(), exception.getMessage(), exception.getAttributes() );
-         return;
-      }
-
-      log.error( "MI async response failure: namespace={}, resultCode={}, message={}, params={}",
-                 exception.getNamespace(), exception.getResultCode(), exception.getMessage(), exception.getAttributes(), exception
-      );
-   }
 }

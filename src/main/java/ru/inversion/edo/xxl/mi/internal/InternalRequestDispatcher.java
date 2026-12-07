@@ -2,7 +2,10 @@ package ru.inversion.edo.xxl.mi.internal;
 
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
+import ru.inversion.edo.xxl.error.ErrorDiagnostics;
 import ru.inversion.edo.xxl.error.Errors;
+import ru.inversion.edo.xxl.error.XXLExceptionLogger;
+import ru.inversion.edo.xxl.util.Attrs;
 import ru.inversion.utils.S;
 import ru.inversion.utils.U;
 
@@ -42,10 +45,24 @@ public final class InternalRequestDispatcher
       if( handler == null )
           throw Errors.miInternalUnsupportedRequest( "Unsupported MI internal queryType: " + request.queryType(), request.dump() );
 
-      InternalResult result = handler.handle( request );
+      Map<String, Object> context = Attrs.create(request.dump())
+            .put("operation", "InternalRequestDispatcher.dispatch")
+            .put("handler", handler.getClass().getName())
+            .toMap();
+      InternalResult result;
+      try {
+         result = handler.handle(request);
+      } catch (RuntimeException failure) {
+         XXLExceptionLogger.log(log, failure, "MI internal handler failed", context);
+         throw failure;
+      }
 
       if( result == null )
           throw Errors.miInternalFailed( "MI internal handler returned null", null, U.toMap( "query_type", queryType, "handler", handler.getClass().getName() ) );
+
+      if ("ERROR".equalsIgnoreCase(result.responseCategory()))
+         log.warn("MI internal handler returned an error: diagnostics={}, responseCode={}, responseInfo={}",
+               ErrorDiagnostics.context(context), result.responseCode(), result.responseInfo());
 
       return result;
    }

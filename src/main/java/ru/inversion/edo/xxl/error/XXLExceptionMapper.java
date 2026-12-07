@@ -8,6 +8,8 @@ import org.springframework.stereotype.Component;
 import ru.inversion.edo.xxl.xxi.protocol.XXLResponse;
 import ru.inversion.utils.U;
 
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -33,22 +35,31 @@ public class XXLExceptionMapper {
    /** */
    public XXLResponse toXXLResponse( Throwable throwable )
    {
+      return toXXLResponse(throwable, Map.of());
+   }
+
+   public XXLResponse toXXLResponse(Throwable throwable, Map<String, Object> context)
+   {
       XXLException exception = normalize( throwable );
 
-      XXLExceptionLogger.log( log, exception, "XXL failure" );
+      XXLExceptionLogger.log(log, exception, "XXL failure", context);
 
       Throwable root = causeEx(exception);
+      Map<String, Object> diagnostics = ErrorDiagnostics.describe(exception, context);
 
       Map<String, Object> parameters = new LinkedHashMap<>();
       parameters.put   ( "namespace", exception.getNamespace().name());
       parameters.putAll( exception.getAttributes() );
+      parameters.putAll(ErrorDiagnostics.context(diagnostics));
+      String resultInfo = ErrorDiagnostics.limit(exception.getMessage(), 300);
 
       return XXLResponse.fail()
         .resultCode(exception.getResultCode())
-        .resultInfo(exception.getMessage()   )
-        .causeCode (causeCode( exception, root ))
-        .causeInfo (causeInfo( exception, root ))
-        .causeDetails(causeDetails(exception, root))
+        .resultInfo(resultInfo)
+        .details(java.util.Objects.equals(resultInfo, exception.getMessage()) ? null : exception.getMessage())
+        .causeCode (ErrorDiagnostics.limit(causeCode(exception, root), 100))
+        .causeInfo (ErrorDiagnostics.limit(causeInfo(exception, root), 2000))
+        .causeDetails(causeDetails(exception, root, diagnostics))
         .parameters(parameters)
       .build();
    }
@@ -72,7 +83,7 @@ public class XXLExceptionMapper {
 
 
    /** */
-   private String causeDetails( XXLException exception, Throwable root )
+   private String causeDetails(XXLException exception, Throwable root, Map<String, Object> diagnostics)
    {
       if( exception.getCause() == null )
           return null;
@@ -80,7 +91,8 @@ public class XXLExceptionMapper {
       return toJsonSafe (
          U.toMap (
             "root_cause_class",   root == null ? null : root.getClass().getName(),
-            "root_cause_message", root == null ? null : root.getMessage()
+            "root_cause_message", root == null ? null : ErrorDiagnostics.limit(root.getMessage(), 4000),
+            "cause_chain",        diagnostics.get("cause_chain")
          )
       );
    }
@@ -93,8 +105,9 @@ public class XXLExceptionMapper {
           return null;
 
       Throwable current = throwable;
+      var seen = Collections.newSetFromMap(new IdentityHashMap<Throwable, Boolean>());
 
-      while (current.getCause() != null) {
+      while (current.getCause() != null && seen.add(current.getCause())) {
          current = current.getCause();
       }
 

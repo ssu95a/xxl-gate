@@ -4,6 +4,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.ObjectFactory;
 import org.springframework.stereotype.Component;
+import ru.inversion.edo.xxl.error.ErrorDiagnostics;
 import ru.inversion.edo.xxl.error.Errors;
 import ru.inversion.edo.xxl.error.XXLException;
 import ru.inversion.edo.xxl.util.Attrs;
@@ -31,15 +32,19 @@ public class XxiRepositoryExecutor {
       try( XxlLog.Scope ignored = XxlLog.module( XxlLog.Module.DB ) )
       {
          long startedAt = System.nanoTime();
+         Attrs context = Attrs.create(parameters).put("operation", operation).put("phase", "verify_availability");
 
-         log.debug( "XXI DB started: operation={}, params={}", operation, parameters );
+         log.debug( "XXI DB started: {}", ErrorDiagnostics.context(context.toMap()) );
 
          try {
 
             ensureAvailable(operation, parameters);
 
+            context.put("phase", "open_database_session");
             try (TaskContext tc = tcFactory.getObject()) {
+               context.put("phase", "execute_database_work").putIfNotNull("db_session_id", tc.getSessionID());
                T result = work.execute(tc);
+               context.put("phase", "close_database_session");
 
                long elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedAt);
 
@@ -52,12 +57,10 @@ public class XxiRepositoryExecutor {
          {
             long elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedAt);
 
-            log.warn (
-              "XXI DB failed: operation={}, elapsedMs={}, failureClass={}, message={}",
-              operation, elapsedMs, exception.getClass().getName(), exception.getMessage()
-            );
-
-            throw normalize(operation, parameters, exception);
+            RuntimeException normalized = normalize(operation, parameters, exception);
+            log.warn("XXI DB failed: elapsedMs={}, diagnostics={}", elapsedMs,
+                  ErrorDiagnostics.describe(normalized, context.toMap()));
+            throw normalized;
          }
       }
    }
@@ -75,16 +78,13 @@ public class XxiRepositoryExecutor {
    {
       XxiAvailability availability = availabilityService.currentState();
 
-      /*
-       * Если TECHNICAL_BREAK уже известен в БД с бизнес-запросом не идём.
-       */
-      if( availability.technicalBreak() )
-          throw technicalBreak( operation, parameters, availability, null );
+      /* Если TECHNICAL_BREAK уже известен в БД с бизнес-запросом не идём. */
+      if( availability.technicalBreak())
+          throw technicalBreak( operation, parameters, availability, availability.cause() );
 
       /*
-       * После CONNECTION_FAILURE, CHECK_FAILURE или при UNKNOWN
-       * выполняем проверку. Она не должна запускать десятки одинаковых
-       * JDBC-запросов одновременно.
+       * После CONNECTION_FAILURE, CHECK_FAILURE или при UNKNOWN выполняем проверку.
+       * Она не должна запускать десятки одинаковых JDBC-запросов одновременно.
        */
       if( !availability.available() )
            availability = availabilityService.refreshIfUnavailable();
@@ -97,7 +97,7 @@ public class XxiRepositoryExecutor {
 
       throw Errors.dbError (
          "XXI is unavailable before operation: " + operation,
-         null,
+         availability.cause(),
          Attrs.merge( parameters, availability.parameters(), U.toMap("operation", operation) )
       );
    }
@@ -106,10 +106,7 @@ public class XxiRepositoryExecutor {
    /** */
    private RuntimeException normalize( String operation, Map<String, Object> parameters, Throwable failure )
    {
-      /*
-       * Бизнес-ошибки и уже классифицированные payload/config
-       * ошибки не перекрашиваем.
-       */
+      /* Бизнес-ошибки и уже классифицированные payload/config  ошибки не перекрашиваем. */
       if( !availabilityService.isConnectionFailure(failure))
       {
          if( failure instanceof XXLException exception)
@@ -122,9 +119,7 @@ public class XxiRepositoryExecutor {
          );
       }
 
-      /*
-       * Соединение отстрелено. Проверяем marker тех. перерыва новым JDBC-вызовом.
-       */
+      /* Соединение отстрелено. Проверяем marker тех. перерыва новым JDBC-вызовом. */
       XxiAvailability availability = availabilityService.refreshAfterFailure(failure);
 
       if( availability.technicalBreak() )
