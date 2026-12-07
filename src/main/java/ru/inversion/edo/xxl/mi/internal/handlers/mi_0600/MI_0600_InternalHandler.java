@@ -28,15 +28,6 @@ public class MI_0600_InternalHandler implements InternalRequestHandler {
 
       ScheduleDayInfo scheduleDayInfo = repo.getSchedule( TypeConverter.convert( request.params().get("requestedDate"), LocalDate.class ));
 
-//      final Map<String,Object> responseMap = new HashMap<>();
-//      responseMap.put( "useSchedule", scheduleDayInfo.useSchedule() );
-//      responseMap.put( "requestedDate", scheduleDayInfo.resolvedDate() );
-//      if( scheduleDayInfo.useSchedule()  ) {
-//          responseMap.put( "isWorkday", scheduleDayInfo.isWorkday() );
-//          if( scheduleDayInfo.isWorkday() && !S.isNullOrEmpty(scheduleDayInfo.scheduleJson() ) )
-//              responseMap.put("weekSchedule", scheduleDayInfo.scheduleJson() );
-//      }
-
       // в MI нужен формат: "working": true,  "allDay": false, "from": "09:00", "to": "18:00"
 
       return InternalResult.ok(

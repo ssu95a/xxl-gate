@@ -11,7 +11,7 @@
         <parameters>
             <parameter name="_return"    mode="OUT" sqlType="INTEGER" javaType="int"/>
             <parameter name="ret_info"   mode="OUT" sqlType="VARCHAR"/>
-            <parameter name="zip_data"   mode="IN"  sqlType="VARBINARY"/>
+            <parameter name="zip_data"   mode="IN"  sqlType="VARBINARY" logValue="false"/>
             <parameter name="file_names" mode="IN"  sqlType="ARRAY" elementType="SYS.ODCIVARCHAR2LIST" />
             <parameter name="req_id"     mode="OUT" sqlType="NUMERIC" javaType="long"/>
             <parameter name="itm_id"     mode="OUT" sqlType="NUMERIC" javaType="long"/>

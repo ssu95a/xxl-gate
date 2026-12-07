@@ -14,12 +14,9 @@ import ru.inversion.edo.xxl.util.Attrs;
 import ru.inversion.edo.xxl.xxi.db.XxiRepositoryExecutor;
 import ru.inversion.edo.xxl.xxi.repo.InfRole;
 import ru.inversion.tc.TaskContext;
-import ru.inversion.utils.S;
 import ru.inversion.utils.U;
 import ru.inversion.utils.io.RawBAOS;
 
-import javax.persistence.NamedNativeQueries;
-import javax.persistence.NamedNativeQuery;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.FilterOutputStream;
@@ -35,13 +32,9 @@ import java.nio.charset.StandardCharsets;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.CharsetEncoder;
 import java.nio.charset.Charset;
-import java.nio.file.Files;
-import java.nio.file.InvalidPathException;
-import java.nio.file.Path;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.Set;
@@ -52,6 +45,7 @@ import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.zip.ZipEntry;
+import java.util.zip.ZipException;
 import java.util.zip.ZipOutputStream;
 
 /**
@@ -60,19 +54,7 @@ import java.util.zip.ZipOutputStream;
  * Исходящий поток:
  * NI_OUTFILES -> ZIP в памяти -> MI_0600_Api.create_Request -> rec_state='1'.
  * Одна транзакция на ZIP, публикация только после COMMIT.
- * <p>
- * Входящий поток регистрируется через createIncomingRequest(...).
  */
-@NamedNativeQueries({
-      @NamedNativeQuery(
-            name = "MI_0600.getReceiveDir",
-            query = "select MI_prp.get_Inf_Property( ?, 'RECEIVE_DIR', null ) from dual"
-      ),
-      @NamedNativeQuery(
-            name = "MI_0600.getReceiveDir.pg",
-            query = "select MI_prp.get_Inf_Property( ?, 'RECEIVE_DIR', null )"
-      )
-})
 @Repository
 @RequiredArgsConstructor
 @Slf4j
@@ -94,7 +76,6 @@ public class MI_0600_Repository
    private static final String CREATE_CALL_NAME = "MI_0600.create_Request";
    private static final String PREPARE_PAYLOAD_OPERATION = "MI_0600.preparePayload";
    private static final String SEND_PENDING_OPERATION = "MI_0600.send_Pending";
-   private static final String GET_RECEIVE_DIR_OPERATION = "MI_0600.getReceiveDir";
    private static final String ZIP_MEDIA_TYPE = "application/zip";
 
    private static final int RET_OK = 0;
@@ -172,7 +153,8 @@ public class MI_0600_Repository
                   CreateResult created;
                   try(InputStream zipStream = new ByteArrayInputStream(zip.bytes()))
                   {
-                     ParametersByName args = createZipParameters(infId, zipName, zipStream, zip.bytes().length, zip.fileNames(), 1);
+                     ParametersByName args = createZipParameters(infId, zipName, zipStream, zip.bytes().length, zip.fileNames(), 1)
+                           .toParameters();
                      created = callCreateRequestNoCommit(tc, args, false);
                   }
 
@@ -379,13 +361,13 @@ public class MI_0600_Repository
       @Override public void close() throws IOException { flush(); }
    }
 
-   private static void validateZipEntryName(String name) throws IOException
+   static void validateZipEntryName(String name) throws ZipException
    {
       if (name == null || name.isBlank() || name.length() > 300 ||
             name.equals(".") || name.equals("..") ||
             name.indexOf('/') >= 0 || name.indexOf('\\') >= 0 ||
             name.indexOf('\0') >= 0)
-         throw new IOException("MI_0600 unsafe XML filename: " + name);
+         throw new ZipException("MI_0600 unsafe ZIP filename: " + name);
    }
 
    /**
@@ -456,11 +438,11 @@ public class MI_0600_Repository
       }
    }
 
-   private static ParametersByName createZipParameters(
-         int infId, String zipName, InputStream zipData, int zipSize,
+   static Attrs createZipParameters(
+         int infId, String zipName, InputStream zipData, Number zipSize,
          List<String> names, int createType)
    {
-      Attrs args = Attrs.create()
+      return Attrs.create()
             .put("inf_id", infId)
             .put("zip_name", zipName)
             .putSensitive("zip_data", zipData)
@@ -471,7 +453,6 @@ public class MI_0600_Repository
             .put("message_uuid", null)
             .put("ctaxreq_id", null)
             .put("create_type", createType);
-      return args.toParameters();
    }
 
    /** Ограничивает число записанных байтов до выделения дополнительной памяти. */
@@ -503,7 +484,7 @@ public class MI_0600_Repository
       }
    }
 
-   private static void rollbackWithSuppressed(TaskContext tc, Exception failure)
+   static void rollbackWithSuppressed(TaskContext tc, Exception failure)
    {
       try {
          tc.rollback();
@@ -511,35 +492,6 @@ public class MI_0600_Repository
       catch (Exception rollbackFailure) {
          failure.addSuppressed(rollbackFailure);
       }
-   }
-
-   /** Директория публикации файлов входящего MI_0600 для inf_id 602/604/612. */
-   public Path getReceiveDir(int infId)
-   {
-      return db.execute(GET_RECEIVE_DIR_OPERATION,
-            U.toMap("inf_id", infId, "role", InfRole.Respondent.name()),
-            tc -> {
-               String sql = XXIDsDao.getNativeQuery(
-                     tc, MI_0600_Repository.class, GET_RECEIVE_DIR_OPERATION);
-               try (PreparedStatement ps = tc.getConnection().prepareStatement(sql)) {
-
-                  ps.setInt(1, infId);
-                  try (ResultSet rs = ps.executeQuery())
-                  {
-                     if (!rs.next())
-                        throw Errors.config("Не удалось получить RECEIVE_DIR для вида сведений " + infId, U.toMap("inf_id", infId, "role", InfRole.Respondent, "property", "RECEIVE_DIR") );
-
-                     String value = rs.getString(1);
-                     if( S.isNullOrEmpty(value))
-                         throw Errors.config("Для вида сведений " + infId + " не настроена директория приема", U.toMap("inf_id", infId, "role", InfRole.Respondent, "property", "RECEIVE_DIR"));
-
-                     try { return Path.of(value.trim()); }
-                     catch (InvalidPathException failure) {
-                        throw Errors.config("Для вида сведений " + infId + " некорректно настроена директория приема", failure, U.toMap("inf_id", infId, "role", InfRole.Respondent, "property", "RECEIVE_DIR"));                     }
-                  }
-               }
-            }
-            );
    }
 
    /**
@@ -601,27 +553,6 @@ public class MI_0600_Repository
    }
 
    /** */
-   public Duration getScanDelay()
-   {
-      return db.execute("getScanDelay", Collections.emptyMap(), tc -> {
-         List<Mi0600ScanDelay> rows =
-               new SQLDataSet<>(tc, Mi0600ScanDelay.class)
-                     .queryAllRows()
-                     .execute()
-                     .getRows();
-
-         if (rows.size() != 1)
-            throw Errors.config(
-                  "MI_0600 SCAN_DELAY query must return exactly one row",
-                  U.toMap("rows", rows.size())
-            );
-
-         Long minutes = rows.get(0).getScanDelay();
-         return minutes == null ? Duration.ofMinutes(5) : Duration.ofMinutes(minutes);
-      });
-   }
-
-   /** */
    public List<InfConfig> loadInfConfigs(InfRole role)
    {
       if( role == null )
@@ -629,7 +560,7 @@ public class MI_0600_Repository
       return db.execute("loadInfConfigs", U.toMap("role", role.name()),tc -> new SQLDataSet<>(tc, InfConfig.class).wherePredicat("initiator_cd=" + role.code()).queryAllRows().execute().getRows());
    }
 
-   /** */
+   /** Периодическая отправка через пакет PostgreSQL. */
    public void sendPending()
    {
       db.execute(SEND_PENDING_OPERATION, Collections.emptyMap(), this::callSendPending);
@@ -638,17 +569,18 @@ public class MI_0600_Repository
    /** */
    private Void callSendPending(TaskContext tc) throws Exception
    {
-      try {
-         try (IDataCall call = SQLCallBuilder.NEW(tc).url(DEF_XML)
-               .name(SEND_PENDING_OPERATION).build().execute()) {
-            Integer retCode = call.getReturnValue();
-            String retInfo = call.get("ret_info");
-            if (retCode == null || retCode != 0)
-               throw Errors.xxiCallFailed(SEND_PENDING_OPERATION, 0L,
-                     U.nvl(retCode, -1), retInfo, null);
-            tc.commit();
-            return null;
-         }
+      if (!tc.isPostgreSql())
+         return null;
+
+      try (IDataCall call = SQLCallBuilder.NEW(tc).url(DEF_XML)
+            .name(SEND_PENDING_OPERATION).build().execute()) {
+         Integer retCode = call.getReturnValue();
+         String retInfo = call.get("ret_info");
+         if (retCode == null || retCode != 0)
+            throw Errors.xxiCallFailed(SEND_PENDING_OPERATION, 0L,
+                  U.nvl(retCode, -1), retInfo, null);
+         tc.commit();
+         return null;
       }
       catch (Exception failure) {
          rollbackWithSuppressed(tc, failure);
@@ -656,65 +588,10 @@ public class MI_0600_Repository
       }
    }
 
-   /** */
-   public CreateResult createIncomingRequest( int infId, Path zipPath, List<String> fileNames, UUID originalRequestUuid, UUID messageUuid )
-   {
-      return createRequest(infId, zipPath, fileNames, originalRequestUuid, messageUuid, null, 0, true);
-   }
-
-   /** */
-   private CreateResult createRequest( int infId, Path zipPath, List<String> fileNames, UUID originalRequestUuid, UUID messageUuid, String cTaxReqId, int createType, boolean allowExists )
-   {
-      if( zipPath == null || !Files.isRegularFile(zipPath) )
-          throw Errors.payloadBuildFailed( "ZIP file does not exist", null, U.toMap("inf_id", infId, "zip_file", zipPath == null ? null : zipPath.toString()) );
-
-      if( fileNames == null || fileNames.isEmpty() )
-          throw Errors.payloadBuildFailed("MI_0600 ZIP file list is empty", null, U.toMap("inf_id", infId, "zip_file", zipPath.toString()));
-
-      final long zipSize;
-
-      try {
-         zipSize = Files.size(zipPath);
-      }
-      catch (IOException failure) {
-         throw Errors.payloadBuildFailed("Не удалось определить размер ZIP", failure, U.toMap("inf_id", infId, "zip_file", zipPath.toString()));
-      }
-
-      try (InputStream zipData = Files.newInputStream(zipPath)) {
-         Attrs args = Attrs.create()
-               .put("inf_id", infId)
-               .put("zip_name", zipPath.getFileName().toString())
-               .putSensitive("zip_data", zipData)
-               .put("zip_size", zipSize)
-               .put("zip_files_count", fileNames.size())
-               .put("file_names", fileNames)
-               .put("original_request_uuid", originalRequestUuid)
-               .put("message_uuid", messageUuid)
-               .put("ctaxreq_id", cTaxReqId)
-               .put("create_type", createType);
-
-         return db.execute(CREATE_CALL_NAME, args.toSafeMap(), tc -> {
-            try {
-               CreateResult result = callCreateRequestNoCommit(tc, args.toParameters(), allowExists);
-               tc.commit();
-               return result;
-            }
-            catch (Exception failure) {
-               rollbackWithSuppressed(tc, failure);
-               throw failure;
-            }
-         });
-      }
-      catch (IOException failure) {
-         throw Errors.payloadBuildFailed("Не удалось открыть ZIP для сохранения в XXI", failure,
-               U.toMap("inf_id", infId, "zip_file", zipPath.toString(), "zip_size", zipSize));
-      }
-   }
-
    /**
     * Внутренняя регистрация без COMMIT и ROLLBACK. Транзакцией владеет вызывающий код.
     */
-   private CreateResult callCreateRequestNoCommit( TaskContext tc, ParametersByName args, boolean allowExists)
+   static CreateResult callCreateRequestNoCommit( TaskContext tc, ParametersByName args, boolean allowExists)
    {
       try( IDataCall call = SQLCallBuilder.NEW(tc).url(DEF_XML).name(CREATE_CALL_NAME).callBackParameters(args).build().execute() ) {
 

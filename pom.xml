@@ -159,24 +159,6 @@
         </dependency>
 
         <dependency>
-            <groupId>org.graalvm.polyglot</groupId>
-            <artifactId>polyglot</artifactId>
-            <version>24.1.2</version>
-        </dependency>
-        <dependency>
-            <groupId>org.graalvm.polyglot</groupId>
-            <artifactId>js</artifactId>
-            <version>24.1.2</version>
-            <type>pom</type>
-        </dependency>
-
-        <dependency>
-            <groupId>org.graalvm.js</groupId>
-            <artifactId>js-scriptengine</artifactId>
-            <version>24.1.2</version>
-        </dependency>
-
-        <dependency>
             <groupId>org.openjdk.nashorn</groupId>
             <artifactId>nashorn-core</artifactId>
             <version>15.7</version>
@@ -189,11 +171,46 @@
             <scope>compile</scope>
         </dependency>
 
+        <dependency>
+            <groupId>org.apache.commons</groupId>
+            <artifactId>commons-compress</artifactId>
+            <version>1.27.1</version>
+        </dependency>
+
     </dependencies>
 
     <build>
         <finalName>XXL-Gate</finalName>
         <plugins>
+
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-assembly-plugin</artifactId>
+                <version>3.8.0</version>
+                <configuration>
+                    <finalName>${project.build.finalName}-${project.version}</finalName>
+                    <inlineDescriptors>
+                        <inlineDescriptor>
+                            <id>dist</id>
+                            <formats>
+                                <format>tar.gz</format>
+                            </formats>
+                            <includeBaseDirectory>false</includeBaseDirectory>
+                            <files>
+                                <file>
+                                    <source>${project.build.directory}/${project.build.finalName}.jar</source>
+                                    <outputDirectory>/</outputDirectory>
+                                </file>
+                                <file>
+                                    <source>${project.basedir}/application-xxlgate.yml</source>
+                                    <outputDirectory>/</outputDirectory>
+                                </file>
+                            </files>
+                        </inlineDescriptor>
+                    </inlineDescriptors>
+                </configuration>
+            </plugin>
+
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-compiler-plugin</artifactId>

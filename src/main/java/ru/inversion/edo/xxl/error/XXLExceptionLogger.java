@@ -24,9 +24,9 @@ public final class XXLExceptionLogger
       }
 
       log.error(
-              "{}: context={}, failureClass={}, message={}",
+              "{}: diagnostics={}, failureClass={}, message={}",
               message,
-              context,
+              ErrorDiagnostics.describe(failure, context),
               failure.getClass().getName(),
               failure.getMessage(),
               failure
@@ -36,12 +36,13 @@ public final class XXLExceptionLogger
 
    public static void log( Logger log, XXLException exception, String message, Map<String, Object> context )
    {
+      Map<String, Object> diagnostics = ErrorDiagnostics.describe(exception, context);
       if( exception.getLogPolicy() == Errors.LogPolicy.WARN_NO_STACK )
       {
          log.warn(
-                 "{}: context={}, namespace={}, resultCode={}, message={}",
+                 "{}: diagnostics={}, namespace={}, resultCode={}, message={}",
                  message,
-                 context,
+                 diagnostics,
                  exception.getNamespace(),
                  exception.getResultCode(),
                  exception.getMessage()
@@ -51,9 +52,9 @@ public final class XXLExceptionLogger
       }
 
       log.error(
-              "{}: context={}, namespace={}, resultCode={}, message={}",
+              "{}: diagnostics={}, namespace={}, resultCode={}, message={}",
               message,
-              context,
+              diagnostics,
               exception.getNamespace(),
               exception.getResultCode(),
               exception.getMessage(),

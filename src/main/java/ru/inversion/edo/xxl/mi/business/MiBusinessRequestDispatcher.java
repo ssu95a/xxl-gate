@@ -1,9 +1,12 @@
 package ru.inversion.edo.xxl.mi.business;
 
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 import ru.inversion.mi.transport.async.ReceivedMessage;
+import ru.inversion.edo.xxl.error.ErrorDiagnostics;
 import ru.inversion.edo.xxl.error.Errors;
 import ru.inversion.edo.xxl.error.XXLException;
+import ru.inversion.edo.xxl.error.XXLExceptionLogger;
 import ru.inversion.edo.xxl.util.Attrs;
 import ru.inversion.edo.xxl.xxi.repo.InfRepository;
 import ru.inversion.utils.S;
@@ -24,6 +27,7 @@ import java.util.*;
  * Не публикует ответ в очередь сам.
  */
 @Component
+@Slf4j
 public final class MiBusinessRequestDispatcher
 {
    private final MiBusinessRequestParser parser;
@@ -42,6 +46,8 @@ public final class MiBusinessRequestDispatcher
    public MiBusinessResult dispatch(ReceivedMessage message )
    {
       MiBusinessRequest request = null;
+      String phase = "parse_request";
+      String handlerName = null;
 
       try
       {
@@ -50,6 +56,7 @@ public final class MiBusinessRequestDispatcher
          if( request == null )
              throw Errors.miBusinessPayloadBadFormat( "MI business parser returned null", attributes(message, null).toMap() );
 
+         phase = "resolve_inf_id";
          Integer infId = resolveInfId( request.requestType() );
 
          if( infId == null )
@@ -59,6 +66,7 @@ public final class MiBusinessRequestDispatcher
 
          request = request.withInfId(infId);
 
+         phase = "select_handler";
          MiBusinessRequestHandler handler = handlers.get(infId);
 
          if( handler == null )
@@ -69,6 +77,8 @@ public final class MiBusinessRequestDispatcher
             );
          }
 
+         phase = "handle_request";
+         handlerName = handler.getClass().getName();
          MiBusinessResult response = handler.handle(request);
 
          if( response == null )
@@ -79,11 +89,18 @@ public final class MiBusinessRequestDispatcher
             );
          }
 
-         return response;
+         if (response.success())
+            return response;
+
+         return MiBusinessResult.error(response.originalRequestId(), response.responseCode(), response.responseInfo(),
+               diagnosticContext(message, request, phase, handlerName)
+                     .put("error_layer", "XXL")
+                     .put("error_location", handlerName + ".handle")
+                     .merge(response.attributes()).toMap());
       }
       catch( XXLException exception )
       {
-         return errorResponse(message, request, exception);
+         return errorResponse(message, request, exception, phase, handlerName);
       }
       catch( Exception exception )
       {
@@ -94,7 +111,7 @@ public final class MiBusinessRequestDispatcher
                          attributes(message, request).toMap()
                  );
 
-         return errorResponse(message, request, normalized);
+         return errorResponse(message, request, normalized, phase, handlerName);
       }
    }
 
@@ -142,18 +159,31 @@ public final class MiBusinessRequestDispatcher
    private static MiBusinessResult errorResponse (
       ReceivedMessage message,
       MiBusinessRequest request,
-      XXLException exception
+      XXLException exception,
+      String phase,
+      String handlerName
    )
    {
+      Attrs context = diagnosticContext(message, request, phase, handlerName);
+      XXLExceptionLogger.log(log, exception, "MI business request failed", context.toMap());
       return MiBusinessResult.error(
               originalRequestId(message, request),
               exception.getResultCode(),
               exception.getMessage(),
-              attributes(message, request)
+              context
                       .merge(exception.getAttributes())
+                      .merge(ErrorDiagnostics.context(ErrorDiagnostics.describe(exception, context.toMap())))
                       .put("namespace", exception.getNamespace().name())
                       .toMap()
       );
+   }
+
+   private static Attrs diagnosticContext(ReceivedMessage message, MiBusinessRequest request, String phase, String handlerName)
+   {
+      return attributes(message, request)
+            .put("operation", "MiBusinessRequestDispatcher.dispatch")
+            .put("phase", phase)
+            .putIfNotNull("handler", handlerName);
    }
 
    /** */
@@ -195,6 +225,7 @@ public final class MiBusinessRequestDispatcher
       {
          result
            .putIfNotNull("business_message_id", request.messageId())
+           .putIfNotNull("inf_id", request.infId())
            .putIfNotNull("request_type", request.requestType())
            .putIfNotNull("business_created_at", request.createdAt());
       }

@@ -7,12 +7,11 @@ import ru.inversion.mi.transport.async.IMITransport;
 import ru.inversion.mi.transport.async.ITransportRequest;
 import ru.inversion.mi.transport.async.TransportContainerRequest;
 import ru.inversion.edo.xxl.error.Errors;
-import ru.inversion.utils.U;
+import ru.inversion.edo.xxl.util.Attrs;
 import ru.inversion.utils.converter.TypeConverter;
 
 import java.nio.file.Path;
 import java.time.OffsetDateTime;
-import java.util.Collections;
 
 /**
  * <h5>Default publisher request payload'ов XXL -> MI.</h5>
@@ -69,14 +68,24 @@ public class DefaultMiPublisher implements MiPublisher {
          return new MiPublishReceipt( e.ids().messageId(), null, null, e.ids().correlationId().toString(), OffsetDateTime.now() );
 
       } catch (Throwable th) {
+         Attrs context = Attrs.of("operation", "DefaultMiPublisher.publishAsync")
+               .put("phase", messageBuilded ? "publish_to_mi" : "build_transport_message");
+         if (e != null && e.ids() != null)
+         {
+            var ids = e.ids();
+            context.putIfNotNull("wsp_id", ids.wspId()).putIfNotNull("inf_id", ids.infId())
+                  .putIfNotNull("req_id", ids.reqId()).putIfNotNull("external_uuid", ids.externalRequestUuid())
+                  .putIfNotNull("original_request_uuid", ids.originalRequestUuid())
+                  .putIfNotNull("message_id", ids.messageId()).putIfNotNull("call_uuid", ids.callUuid())
+                  .putIfNotNull("correlation_id", ids.correlationId());
+         }
+         if (e != null && e.source() != null)
+            context.putIfNotNull("source_module", e.source().module());
 
          if( !messageBuilded  )
-             throw Errors.payloadBuildFailed( "Failed build payload container", th, Collections.emptyMap() );
+             throw Errors.payloadBuildFailed( "Failed build payload container", th, context.toMap() );
 
-         throw Errors.miPublishFailed (
-              "Failed to publish request to MI", th,
-              U.toMap ( "req_id", e.ids().reqId(), "inf_id", e.ids().infId() )
-         );
+         throw Errors.miPublishFailed("Failed to publish request to MI", th, context.toMap());
       }
    }
 
