@@ -20,7 +20,7 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class Repository_608
 {
-   static final String OPERATION = "MI_0608_Api.apply_Document_Status";
+   static final String OPERATION = "MI_0606_Api.apply_Document_Status";
    private static final String APPLY_DOCUMENT_STATUS = "MI_0608.apply_Document_Status";
    private static final URL DEF_XML = Repository_608.class.getResource("plsql/def.xml");
    private static final DateTimeFormatter ORACLE_RESPONSE_TIME =
@@ -41,7 +41,7 @@ public class Repository_608
 
       ApplyResult applied = db.execute(OPERATION, diagnostics, tc -> {
          if (!tc.isOracle())
-            throw Errors.config("DOCUMENT_STATUS требует Oracle MI_0608_Api", diagnostics);
+            throw Errors.config("DOCUMENT_STATUS требует Oracle для вызова " + OPERATION, diagnostics);
 
          try
          {
