@@ -1,11 +1,11 @@
 spring:
   datasource:
-    url: ${DB_URL} #?escapeSyntaxCallMode=callIfNoReturn
+    url: ${DB_URL}
     username: ${DB_USER}
     password: ${DB_PASSWORD}
 
     hikari:
-      maximum-pool-size: 12
+      maximum-pool-size: 15
 
   output:
     ansi:
@@ -36,6 +36,7 @@ logging:
 
     org.springframework: WARN
     org.springframework.amqp: WARN
+    org.springframework.amqp.rabbit.connection: INFO
     com.rabbitmq.client: WARN
     com.rabbitmq: WARN
     com.zaxxer.hikari: WARN

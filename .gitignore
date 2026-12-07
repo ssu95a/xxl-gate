@@ -55,3 +55,4 @@ src/assembly/
 
 application-xxlgate-oracle.local.yml
 /src/test/
+application-oracle.yml

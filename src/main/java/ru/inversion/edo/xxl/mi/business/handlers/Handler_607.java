@@ -52,13 +52,17 @@ import java.util.UUID;
 public class Handler_607 implements MiBusinessRequestHandler
 {
    private static final Set<Integer> INF_IDS = Set.of(607, 608);
+
    private static final ZoneId DOCUMENT_RECEIVED_LOCAL_ZONE = ZoneId.of("Europe/Moscow");
-   private static final ObjectReader DOCUMENT_READER = JsonMapper.builder()
+
+   private static final ObjectReader DOCUMENT_READER
+      = JsonMapper.builder()
          .addModule(new JavaTimeModule().addDeserializer(OffsetDateTime.class, new DocumentDateTimeDeserializer()))
-         .build()
-         .readerFor(DocumentReceived.class);
+            .build()
+               .readerFor(DocumentReceived.class);
 
    private final Repository_607 repository;
+
    private final MI_0606_Handler outgoing606;
 
 
@@ -69,7 +73,6 @@ public class Handler_607 implements MiBusinessRequestHandler
       return INF_IDS;
    }
 
-
    /** */
    @Override
    public MiBusinessResult handle(MiBusinessRequest request)
@@ -78,10 +81,11 @@ public class Handler_607 implements MiBusinessRequestHandler
           throw Errors.miBusinessPayloadBadFormat("DOCUMENT_RECEIVED business request is null", Map.of() );
 
       Integer infId = request.infId();
-      if( infId == null || !INF_IDS.contains(infId) )
-          throw Errors.miBusinessPayloadBadFormat("Недопустимый вид сведений для DOCUMENT_RECEIVED", request.dump() );
 
-      if( request.payload() == null)
+      if( infId == null || !INF_IDS.contains(infId) )
+          throw Errors.miBusinessPayloadBadFormat("Недопустимый вид сведений для DOCUMENT_RECEIVED. Пришло " + infId + ", ожидается " + INF_IDS, request.dump() );
+
+      if( request.payload() == null )
           throw Errors.miBusinessPayloadBadFormat("DOCUMENT_RECEIVED payload отсутствует", request.dump() );
 
       MediaType mediaType = request.payload().mediaType();
@@ -95,8 +99,11 @@ public class Handler_607 implements MiBusinessRequestHandler
            payload = DOCUMENT_READER.readValue(in);
       }
       catch(Exception failure) {
+
          Attrs context = Attrs.create(request.dump()).put("payload_error_type", failure.getClass().getSimpleName());
-         if (failure instanceof JsonProcessingException json && json.getLocation() != null) {
+
+         if(failure instanceof JsonProcessingException json && json.getLocation() != null )
+         {
             context.put("payload_line", json.getLocation().getLineNr());
             context.put("payload_column", json.getLocation().getColumnNr());
          }
@@ -122,8 +129,10 @@ public class Handler_607 implements MiBusinessRequestHandler
        * выполняются внутри одного DB-call.
        */
       Repository_607.ReceiveResult result =
-        repository.processDocumentReceived(
+        repository.processDocumentReceived (
+
             infId,
+
             request.requestId(),
             request.messageId(),
             request.correlationId(),
@@ -138,55 +147,47 @@ public class Handler_607 implements MiBusinessRequestHandler
 
 
       // Штатные отказы завершают обработку без повтора доставки.
-      if(!result.success())
+      if( !result.success() )
       {
-         String location = U.nvl(ErrorDiagnostics.reportedLocation(result.retInfo()),
-               "MI_0607_Api.process_Document_Received");
+         String location = U.nvl(ErrorDiagnostics.reportedLocation(result.retInfo()), "MI_0607_Api.process_Document_Received");
+
          return MiBusinessResult.error(
-                 request.requestId(),
-                 result.duplicate() ? Repository_607.DUPLICATE_REQUEST : Errors.ResultCode.XXI_CALL_FAILED,
-                 result.retInfo(),
-                 U.toMap(
-                  "error_layer", ErrorDiagnostics.oracleLayer(result.retInfo(), location),
-                  "error_location", location,
-                  "operation", "MI_0607_Api.process_Document_Received",
-                  "inf_id", infId,
-                  "req_id", result.reqId(),
-                  "itm_id", result.itmId(),
-                  "task_id", payload.taskId(),
-                  "doc_type", payload.docType(),
-                  "file_name", payload.fileName(),
-                  "base_id", result.baseId(),
-                  "file_type", result.fileType(),
-                  "parse_result", result.parseResult(),
-                  "ret_code", result.retCode()
-                 )
+           request.requestId(),
+           result.duplicate() ? Repository_607.DUPLICATE_REQUEST : Errors.ResultCode.XXI_CALL_FAILED,
+           result.retInfo(),
+           U.toMap (
+            "error_layer", ErrorDiagnostics.oracleLayer(result.retInfo(), location),
+            "error_location", location,
+            "operation", "MI_0607_Api.process_Document_Received",
+            "inf_id", infId,
+            "req_id", result.reqId(), "itm_id", result.itmId(), "task_id", payload.taskId(),
+            "doc_type", payload.docType(), "file_name", payload.fileName(), "base_id", result.baseId(), "file_type", result.fileType(),
+            "parse_result", result.parseResult(), "ret_code", result.retCode()
+           )
          );
       }
 
-
       if( result.outfileId() != null )
-          sendOutgoing606(infId, result.reqId(), result.outfileId());
+          sendOutgoing606( infId, result.reqId(), result.outfileId() );
 
-      return MiBusinessResult.success(
-              request.requestId(),
-              MiBusinessResult.CODE_SUCCESS,
-              "DOCUMENT_RECEIVED обработан",
-              Map.of(
-                  "req_id", result.reqId(), "itm_id", result.itmId(),
-                  "base_id", result.baseId(),
-                  "file_type", result.fileType(),
-                  "parse_result", result.parseResult()
-              ),
-              Map.of(
-                   "task_id", payload.taskId(),
-                   "file_name", payload.fileName(),
-                   "idempotent", false
-              )
+      return MiBusinessResult.success (
+         request.requestId(),
+         MiBusinessResult.CODE_SUCCESS,
+         "DOCUMENT_RECEIVED обработан",
+         Map.of (
+            "req_id", result.reqId(), "itm_id", result.itmId(),
+            "base_id", result.baseId(), "file_type", result.fileType(),
+            "parse_result", result.parseResult()
+         ),
+         Map.of (
+            "task_id", payload.taskId(),
+            "file_name", payload.fileName(),
+            "idempotent", false
+         )
       );
    }
 
-
+   /** */
    private void sendOutgoing606(int infId, long incomingReqId, long outfileId)
    {
       UUID callUuid = UUID.randomUUID();
@@ -204,7 +205,7 @@ public class Handler_607 implements MiBusinessRequestHandler
       {
          Map<String, Object> context = new LinkedHashMap<>();
          if( failure instanceof XXLException exception)
-             context.putAll(exception.getAttributes() );
+             context.putAll( exception.getAttributes() );
 
          context.put( "incoming_inf_id", infId );
          context.put( "incoming_req_id", incomingReqId );
@@ -241,9 +242,7 @@ public class Handler_607 implements MiBusinessRequestHandler
    }
 
 
-   /**
-    * Интерпретирует ISO дату-время без смещения в зоне отправителя.
-    */
+   /**  Интерпретирует ISO дату-время без смещения в зоне отправителя. */
    private static final class DocumentDateTimeDeserializer extends JsonDeserializer<OffsetDateTime>
    {
       @Override
@@ -253,7 +252,7 @@ public class Handler_607 implements MiBusinessRequestHandler
             return InstantDeserializer.OFFSET_DATE_TIME.deserialize(parser, context);
          } catch (InvalidFormatException failure) {
             if (!(failure.getValue() instanceof String value))
-               throw failure;
+                  throw failure;
 
             LocalDateTime localDateTime;
             try {
@@ -263,9 +262,8 @@ public class Handler_607 implements MiBusinessRequestHandler
             }
 
             List<ZoneOffset> offsets = DOCUMENT_RECEIVED_LOCAL_ZONE.getRules().getValidOffsets(localDateTime);
-            if (offsets.size() != 1)
-               throw InvalidFormatException.from(parser, "No unique offset for local date-time in " + DOCUMENT_RECEIVED_LOCAL_ZONE,
-                     value, OffsetDateTime.class);
+            if( offsets.size() != 1 )
+                throw InvalidFormatException.from(parser, "No unique offset for local date-time in " + DOCUMENT_RECEIVED_LOCAL_ZONE, value, OffsetDateTime.class);
 
             return localDateTime.atOffset(offsets.getFirst());
          }

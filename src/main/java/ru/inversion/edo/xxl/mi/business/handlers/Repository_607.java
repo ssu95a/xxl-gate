@@ -44,8 +44,7 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class Repository_607
 {
-   private static final URL DEF_XML = Repository_607.class.getResource(
-         "/ru/inversion/edo/xxl/xxi/command/mi_0600/plsql/def.xml");
+   private static final URL DEF_XML = Repository_607.class.getResource("/ru/inversion/edo/xxl/xxi/command/mi_0600/plsql/def.xml");
 
    private static final String PROCESS_DOCUMENT_RECEIVED = "MI_0607.process_Document_Received";
 
@@ -66,7 +65,9 @@ public class Repository_607
     * fileBody содержит уже декодированное Base64-содержимое поля file.
     */
    public ReceiveResult processDocumentReceived (
+
       int infId,
+
       UUID originalRequestUuid,
       UUID messageUuid,
       UUID correlationId,
@@ -81,46 +82,46 @@ public class Repository_607
    {
       validate( originalRequestUuid, messageUuid, taskId, docType, docDate, fileName, fileBody );
 
-      return db.execute(
+      return db.execute (
 
-              PROCESS_DOCUMENT_RECEIVED,
+        PROCESS_DOCUMENT_RECEIVED,
 
-              U.toMap(
-                      "inf_id", infId,
+        U.toMap (
+            "inf_id", infId,
 
-                      "original_request_uuid", originalRequestUuid,
-                      "message_uuid", messageUuid,
-                      "correlation_id", correlationId,
+            "original_request_uuid", originalRequestUuid,
+            "message_uuid", messageUuid,
+            "correlation_id", correlationId,
 
-                      "task_id",  taskId,
-                      "doc_type", docType,
-                      "doc_date", docDate,
+            "task_id",   taskId,
+            "doc_type",  docType,
+            "doc_date",  docDate,
 
-                      "file_name", fileName,
-                      "file_size", fileBody.length
-              ),
+            "file_name", fileName,
+            "file_size", fileBody.length
+        ),
 
-              tc -> callProcessDocumentReceived(
-                      tc,
-                      infId,
+        tc -> callProcessDocumentReceived (
+            tc,
+            infId,
 
-                      originalRequestUuid,
-                      messageUuid,
-                      correlationId,
+            originalRequestUuid,
+            messageUuid,
+            correlationId,
 
-                      taskId,
-                      docType,
-                      docDate,
+            taskId,
+            docType,
+            docDate,
 
-                      fileName,
-                      fileBody
-              )
+            fileName,
+            fileBody
+        )
       );
    }
 
 
    /** */
-   private static ReceiveResult callProcessDocumentReceived(
+   private static ReceiveResult callProcessDocumentReceived (
 
       TaskContext tc,
       int infId,
@@ -151,11 +152,10 @@ public class Repository_607
 
          boolean postgreSql = tc.isPostgreSql();
          // Для Oracle DATE передаём время в UTC через JDBC Timestamp.
-         Object documentDate = postgreSql ? docDate
-               : Timestamp.valueOf(docDate.withOffsetSameInstant(ZoneOffset.UTC).toLocalDateTime());
+         Object documentDate = postgreSql ? docDate : Timestamp.valueOf(docDate.withOffsetSameInstant(ZoneOffset.UTC).toLocalDateTime());
 
          ReceiveResult result;
-         try(InputStream body = new ByteArrayInputStream(fileBody))
+         try(InputStream body = new ByteArrayInputStream(fileBody) )
          {
             Attrs attrs = Attrs.create()
                     .put("inf_id", infId)
@@ -201,23 +201,19 @@ public class Repository_607
       }
    }
 
-
-   private static ReceiveResult readResult(IDataCall call, boolean postgreSql)
+   /** */
+   private static ReceiveResult readResult(IDataCall call, boolean postgreSql )
    {
       Integer retCode = call.getReturnValue();
       if( retCode == null )
-          throw Errors.xxiCallFailed( PROCESS_DOCUMENT_RECEIVED, 0L, RET_FAIL,
-                  "out parameter '_return' is null", null );
+          throw Errors.xxiCallFailed( PROCESS_DOCUMENT_RECEIVED, 0L, RET_FAIL, "out parameter '_return' is null", null );
 
       String retInfo = call.get("ret_info");
       if( isDuplicateRequest(retCode, retInfo) )
           return new ReceiveResult(retCode, retInfo, null, null, null, null, null, null);
 
-      if(!isKnownResultCode(retCode))
-      {
-         throw Errors.xxiCallFailed( PROCESS_DOCUMENT_RECEIVED, 0L, retCode,
-                 "MI_0607_Api returned unsupported ret_code", null );
-      }
+      if( !isKnownResultCode(retCode))
+          throw Errors.xxiCallFailed( PROCESS_DOCUMENT_RECEIVED, 0L, retCode, "MI_0607_Api returned unsupported ret_code", null );
 
 
       Long reqId = call.get("req_id");
@@ -227,40 +223,21 @@ public class Repository_607
       Long parseResult = call.get("parse_result");
 
       // Новый журнал имеет идентификаторы и при отрицательном результате.
-      if(reqId == null || itmId == null )
-      {
-         throw Errors.xxiCallFailed( PROCESS_DOCUMENT_RECEIVED, 0L, retCode,
-                 "out parameter 'req_id' or 'itm_id' is null", null
-         );
-      }
+      if( reqId == null || itmId == null )
+          throw Errors.xxiCallFailed( PROCESS_DOCUMENT_RECEIVED, 0L, retCode, "out parameter 'req_id' or 'itm_id' is null", null );
 
       Long outfileId = null;
       // Выходные данные RSD обязательны при успешном разборе.
       if( retCode == RET_OK )
       {
          if( baseId == null )
-         {
-            throw Errors.xxiCallFailed( PROCESS_DOCUMENT_RECEIVED, reqId, retCode,
-                    "out parameter 'base_id' is null", null );
-         }
+            throw Errors.xxiCallFailed( PROCESS_DOCUMENT_RECEIVED, reqId, retCode, "out parameter 'base_id' is null", null );
 
          if( S.isNullOrEmpty(fileType) )
-         {
-            throw Errors.xxiCallFailed( PROCESS_DOCUMENT_RECEIVED, reqId,
-                    retCode, "out parameter 'file_type' is null", null );
-         }
-
+            throw Errors.xxiCallFailed( PROCESS_DOCUMENT_RECEIVED, reqId, retCode, "out parameter 'file_type' is null", null );
 
          if( parseResult == null )
-         {
-            throw Errors.xxiCallFailed(
-                    PROCESS_DOCUMENT_RECEIVED,
-                    reqId,
-                    retCode,
-                    "out parameter 'parse_result' is null",
-                    null
-            );
-         }
+             throw Errors.xxiCallFailed( PROCESS_DOCUMENT_RECEIVED, reqId, retCode, "out parameter 'parse_result' is null", null );
 
          // Для PostgreSQL сохраняем прежнюю трактовку parse_result.
          outfileId = postgreSql ? parseResult : call.get("outfile_id");
@@ -269,6 +246,7 @@ public class Repository_607
       return new ReceiveResult(retCode, retInfo, reqId, itmId, baseId, fileType, parseResult, outfileId);
    }
 
+   /** */
    private static boolean isDuplicateRequest(int retCode, String retInfo)
    {
       return retCode == RET_FAIL && retInfo != null && retInfo.startsWith(DUPLICATE_REQUEST + ":");
