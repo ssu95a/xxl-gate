@@ -44,14 +44,14 @@ import java.util.UUID;
 
 
 /**
- * 607, 608 / DOCUMENT_RECEIVED.
+ * 607 / DOCUMENT_RECEIVED.
  */
 @Component
 @RequiredArgsConstructor
 @Slf4j
 public class Handler_607 implements MiBusinessRequestHandler
 {
-   private static final Set<Integer> INF_IDS = Set.of(607, 608);
+   private static final Set<Integer> INF_IDS = Set.of(607);
 
    private static final ZoneId DOCUMENT_RECEIVED_LOCAL_ZONE = ZoneId.of("Europe/Moscow");
 

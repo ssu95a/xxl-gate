@@ -155,4 +155,27 @@
         </parameters>
     </expression>
 
+    <expression name="MI_0608.apply_Document_Status" lang="PL_SQL">
+        <script><![CDATA[
+        BEGIN
+            MI_0608_Api.apply_Document_Status(
+                :message_uuid, :doc_key, :state, :message,
+                TO_TIMESTAMP_TZ(:response_time, 'YYYY-MM-DD HH24:MI:SS.FF9 TZH:TZM'),
+                :req_id, :itm_id, :_return, :ret_info
+            );
+        END;
+        ]]></script>
+        <parameters>
+            <parameter name="message_uuid"  mode="IN"  sqlType="VARCHAR"/>
+            <parameter name="doc_key"       mode="IN"  sqlType="VARCHAR"/>
+            <parameter name="state"         mode="IN"  sqlType="VARCHAR"/>
+            <parameter name="message"       mode="IN"  sqlType="VARCHAR" logValue="false"/>
+            <parameter name="response_time" mode="IN"  sqlType="VARCHAR"/>
+            <parameter name="req_id"        mode="OUT" sqlType="NUMERIC" javaType="long"/>
+            <parameter name="itm_id"        mode="OUT" sqlType="NUMERIC" javaType="long"/>
+            <parameter name="_return"       mode="OUT" sqlType="INTEGER"/>
+            <parameter name="ret_info"      mode="OUT" sqlType="VARCHAR"/>
+        </parameters>
+    </expression>
+
 </sql_expr_list>
