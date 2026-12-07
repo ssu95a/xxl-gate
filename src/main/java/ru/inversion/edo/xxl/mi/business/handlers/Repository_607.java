@@ -48,10 +48,11 @@ public class Repository_607
 
    private static final String PROCESS_DOCUMENT_RECEIVED = "MI_0607.process_Document_Received";
 
-   static final String DUPLICATE_REQUEST = "MI_0607_DUPLICATE_REQUEST";
+   static final String DUPLICATE_REQUEST           = "MI_0607_DUPLICATE_REQUEST";
 
    private static final int RET_FAIL               = -1;
    private static final int RET_OK                 = 0;
+
    private static final int RET_CREATE_BASE_FAILED = 1;
    private static final int RET_DOC_TYPE_MISMATCH  = 2;
    private static final int RET_PARSING_FAILED     = 3;
@@ -87,18 +88,19 @@ public class Repository_607
         PROCESS_DOCUMENT_RECEIVED,
 
         U.toMap (
-            "inf_id", infId,
 
-            "original_request_uuid", originalRequestUuid,
-            "message_uuid", messageUuid,
-            "correlation_id", correlationId,
+            "inf_id",               infId,
 
-            "task_id",   taskId,
-            "doc_type",  docType,
-            "doc_date",  docDate,
+            "original_request_uuid",originalRequestUuid,
+            "message_uuid",         messageUuid,
+            "correlation_id",       correlationId,
 
-            "file_name", fileName,
-            "file_size", fileBody.length
+            "task_id",              taskId,
+            "doc_type",             docType,
+            "doc_date",             docDate,
+
+            "file_name",            fileName,
+            "file_size",            fileBody.length
         ),
 
         tc -> callProcessDocumentReceived (
@@ -144,36 +146,37 @@ public class Repository_607
          /*
           * MI_0607_Api не выполняет COMMIT.
           *
-          * Для business failure пакет откатывает только RSD-часть
-          * и оставляет MI journal в текущей транзакции.
+          * Для business failure пакет откатывает только RSD-часть и оставляет MI journal в текущей транзакции.
           */
          if( tc.getConnection().getAutoCommit() )
              tc.getConnection().setAutoCommit(false);
 
          boolean postgreSql = tc.isPostgreSql();
+
          // Для Oracle DATE передаём время в UTC через JDBC Timestamp.
          Object documentDate = postgreSql ? docDate : Timestamp.valueOf(docDate.withOffsetSameInstant(ZoneOffset.UTC).toLocalDateTime());
 
          ReceiveResult result;
-         try(InputStream body = new ByteArrayInputStream(fileBody) )
+
+         try( InputStream body = new ByteArrayInputStream(fileBody) )
          {
             Attrs attrs = Attrs.create()
-                    .put("inf_id", infId)
-                    .put("original_request_uuid", originalRequestUuid.toString() )
-                    .put("message_uuid", messageUuid.toString() )
-                    .put("correlation_id", correlationId == null ? null : correlationId.toString())
-                    .put("task_id",  taskId.toString() )
-                    .put("doc_type", docType )
-                    .put("doc_date", documentDate )
-                    .put("file_name",fileName)
-                    .putSensitive( "file_body", body );
+                 .put("inf_id", infId)
+                 .put("original_request_uuid", originalRequestUuid.toString() )
+                 .put("message_uuid", messageUuid.toString() )
+                 .put("correlation_id", correlationId == null ? null : correlationId.toString())
+                 .put("task_id",  taskId.toString() )
+                 .put("doc_type", docType )
+                 .put("doc_date", documentDate )
+                 .put("file_name",fileName)
+                 .putSensitive( "file_body", body );
 
-            ParametersByName args = attrs.toParameters();
+            final ParametersByName args = attrs.toParameters();
 
             try( IDataCall call = SQLCallBuilder.NEW(tc).url(DEF_XML).name(PROCESS_DOCUMENT_RECEIVED)
                      .callBackParameters(args)
                  .build()
-                     .execute()
+                 .execute()
             )
             {
                result = readResult( call, postgreSql );
@@ -210,16 +213,17 @@ public class Repository_607
 
       String retInfo = call.get("ret_info");
       if( isDuplicateRequest(retCode, retInfo) )
-          return new ReceiveResult(retCode, retInfo, null, null, null, null, null, null);
+          return new ReceiveResult( retCode, retInfo, null, null, null, null, null, null );
 
       if( !isKnownResultCode(retCode))
           throw Errors.xxiCallFailed( PROCESS_DOCUMENT_RECEIVED, 0L, retCode, "MI_0607_Api returned unsupported ret_code", null );
 
 
-      Long reqId = call.get("req_id");
-      Long itmId = call.get("itm_id");
-      Long baseId = call.get("base_id");
-      String fileType = call.get("file_type");
+      Long reqId       = call.get("req_id");
+      Long itmId       = call.get("itm_id");
+      Long baseId      = call.get("base_id");
+
+      String fileType  = call.get("file_type");
       Long parseResult = call.get("parse_result");
 
       // Новый журнал имеет идентификаторы и при отрицательном результате.
@@ -231,10 +235,10 @@ public class Repository_607
       if( retCode == RET_OK )
       {
          if( baseId == null )
-            throw Errors.xxiCallFailed( PROCESS_DOCUMENT_RECEIVED, reqId, retCode, "out parameter 'base_id' is null", null );
+             throw Errors.xxiCallFailed( PROCESS_DOCUMENT_RECEIVED, reqId, retCode, "out parameter 'base_id' is null", null );
 
          if( S.isNullOrEmpty(fileType) )
-            throw Errors.xxiCallFailed( PROCESS_DOCUMENT_RECEIVED, reqId, retCode, "out parameter 'file_type' is null", null );
+             throw Errors.xxiCallFailed( PROCESS_DOCUMENT_RECEIVED, reqId, retCode, "out parameter 'file_type' is null", null );
 
          if( parseResult == null )
              throw Errors.xxiCallFailed( PROCESS_DOCUMENT_RECEIVED, reqId, retCode, "out parameter 'parse_result' is null", null );
@@ -268,7 +272,7 @@ public class Repository_607
 
 
    /** */
-   private static void validate(
+   private static void validate (
       UUID originalRequestUuid,
       UUID messageUuid,
 
@@ -277,7 +281,8 @@ public class Repository_607
       OffsetDateTime docDate,
 
       String fileName,
-      byte[] fileBody)
+      byte[] fileBody
+   )
    {
       if( originalRequestUuid == null )
           throw Errors.contract( "DOCUMENT_RECEIVED.originalRequestId отсутствует" );
