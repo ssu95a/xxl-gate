@@ -158,7 +158,7 @@
     <expression name="MI_0608.apply_Document_Status" lang="PL_SQL">
         <script><![CDATA[
         BEGIN
-            MI_0608_Api.apply_Document_Status(
+            MI_0606_Api.apply_Document_Status(
                 :message_uuid, :doc_key, :state, :message,
                 TO_TIMESTAMP_TZ(:response_time, 'YYYY-MM-DD HH24:MI:SS.FF9 TZH:TZM'),
                 :req_id, :itm_id, :_return, :ret_info

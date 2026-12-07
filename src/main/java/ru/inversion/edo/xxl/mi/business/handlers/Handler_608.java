@@ -75,7 +75,7 @@ public class Handler_608 implements MiBusinessRequestHandler
             location = Repository_608.OPERATION;
          String info = result.info();
          if (info == null || info.isBlank())
-            info = "MI_0608_Api.apply_Document_Status завершился с кодом " + result.code();
+            info = Repository_608.OPERATION + " завершился с кодом " + result.code();
          return MiBusinessResult.error(request.requestId(), Errors.ResultCode.XXI_CALL_FAILED, info,
                resultContext.put("operation", Repository_608.OPERATION)
                      .put("error_location", location).put("error_layer", ErrorDiagnostics.oracleLayer(result.info(), location))
