@@ -41,7 +41,7 @@ public class Repository_54 implements MiBusinessRepository {
 
    private static final URL DEF_XML = Repository_54.class.getResource("plsql/def.xml");
 
-   private static final String g_call_Name = "MI_request_Sup.apply_Request";
+   private static final String g_call_Name = "MI_0054_api.apply_Signal_Received";
 
    private final XxiRepositoryExecutor db;
 
