@@ -7,6 +7,7 @@ import ru.inversion.edo.xxl.error.ErrorDiagnostics;
 import ru.inversion.edo.xxl.error.Errors;
 import ru.inversion.edo.xxl.error.XXLException;
 import ru.inversion.edo.xxl.error.XXLExceptionLogger;
+import ru.inversion.edo.xxl.mi.Wsp54Namespaces;
 import ru.inversion.edo.xxl.util.Attrs;
 import ru.inversion.edo.xxl.xxi.repo.InfRepository;
 import ru.inversion.utils.S;
@@ -240,6 +241,9 @@ public final class MiBusinessRequestDispatcher
           return null;
 
       ns = ns.trim().toLowerCase(Locale.ROOT);
+
+      if (Wsp54Namespaces.RECEIVE_SIGNAL.equals(ns))
+         return Wsp54Namespaces.RECEIVE_SIGNAL_INF_ID;
 
       return infRepository.findInfIdByNamespace(ns);
 
