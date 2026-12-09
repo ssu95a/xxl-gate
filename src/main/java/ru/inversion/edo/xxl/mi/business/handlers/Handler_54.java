@@ -7,7 +7,6 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import ru.inversion.edo.xxl.error.Errors;
-import ru.inversion.edo.xxl.mi.Wsp54Namespaces;
 import ru.inversion.edo.xxl.mi.business.MiBusinessRequest;
 import ru.inversion.edo.xxl.mi.business.MiBusinessRequestHandler;
 import ru.inversion.edo.xxl.mi.business.MiBusinessResult;
@@ -33,7 +32,7 @@ public class Handler_54 implements MiBusinessRequestHandler
    @Override
    public Set<Integer> infIds()
    {
-      return Set.of(Wsp54Namespaces.RECEIVE_SIGNAL_INF_ID);
+      return Set.of(54);
    }
 
    @Override

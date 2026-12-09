@@ -2,7 +2,6 @@ package ru.inversion.edo.xxl.xxi.command.mi_0054;
 
 import ru.inversion.edo.xxl.error.Errors;
 import ru.inversion.edo.xxl.error.XXLException;
-import ru.inversion.edo.xxl.mi.Wsp54Namespaces;
 import ru.inversion.edo.xxl.transport.MiPublisher;
 import ru.inversion.edo.xxl.transport.PayloadDto;
 import ru.inversion.edo.xxl.transport.XxlMiEnvelope;
@@ -30,7 +29,7 @@ abstract class Wsp54SignalSendHandler extends XxiCommandHandler
    @Override
    public final int wspId()
    {
-      return Wsp54Namespaces.WSP_ID;
+      return 54;
    }
 
    @Override

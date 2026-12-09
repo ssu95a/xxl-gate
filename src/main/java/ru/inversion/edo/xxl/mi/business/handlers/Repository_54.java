@@ -6,7 +6,6 @@ import ru.inversion.datacall.IDataCall;
 import ru.inversion.datacall.SQLCallBuilder;
 import ru.inversion.edo.xxl.error.ErrorDiagnostics;
 import ru.inversion.edo.xxl.error.Errors;
-import ru.inversion.edo.xxl.mi.Wsp54Namespaces;
 import ru.inversion.edo.xxl.mi.business.MiBusinessRequest;
 import ru.inversion.edo.xxl.mi.business.MiBusinessResult;
 import ru.inversion.edo.xxl.util.Attrs;
@@ -37,7 +36,7 @@ public class Repository_54
    public MiBusinessResult applySignalReceived( MiBusinessRequest request, UUID sigTypeId, UUID sigId, OffsetDateTime sigDt, String signalJson )
    {
       Attrs context =
-         Attrs.of("inf_id", Wsp54Namespaces.RECEIVE_SIGNAL_INF_ID )
+         Attrs.of("inf_id", 54 )
              .put( "original_request_uuid", request.requestId().toString() )
              .put( "message_uuid", request.messageId().toString() )
              .put( "correlation_id", request.correlationId() == null ? null : request.correlationId().toString() )
@@ -46,7 +45,7 @@ public class Repository_54
              .put( "entity_type", "SIGNAL" )
              .put( "entity_id", sigId.toString() );
 
-      Attrs parameters = Attrs.create( context.toMap() ).putSensitive(" sig_payload", signalJson );
+      Attrs parameters = Attrs.create( context.toMap() ).putSensitive( "sig_payload", signalJson );
 
       return db.execute(OPERATION, context.toMap(), tc -> {
 
