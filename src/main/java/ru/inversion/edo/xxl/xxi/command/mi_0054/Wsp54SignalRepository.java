@@ -3,7 +3,6 @@ package ru.inversion.edo.xxl.xxi.command.mi_0054;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Repository;
 import ru.inversion.edo.xxl.error.Errors;
-import ru.inversion.edo.xxl.mi.Wsp54Namespaces;
 import ru.inversion.edo.xxl.transport.PayloadDto;
 import ru.inversion.edo.xxl.xxi.db.XxiRepositoryExecutor;
 
@@ -14,19 +13,19 @@ import java.util.Map;
 
 @Repository
 @RequiredArgsConstructor
-public class MI_0056_Repository
+public class Wsp54SignalRepository
 {
    private static final String PAYLOAD_SQL = "SELECT PAYLOAD FROM MI_0054 WHERE REQ_ID = ?";
 
    private final XxiRepositoryExecutor db;
 
-   public PayloadDto loadResponse(long reqId)
+   public PayloadDto loadPayload(long reqId, int infId)
    {
-      Map<String, Object> context = Map.of("req_id", reqId, "inf_id", Wsp54Namespaces.REPLY_TO_SIGNAL_INF_ID);
+      Map<String, Object> context = Map.of("req_id", reqId, "inf_id", infId);
 
-      return db.execute("MI_0056.loadResponse", context, tc -> {
+      return db.execute("MI_0054.loadOutgoingSignal", context, tc -> {
          if (!tc.isOracle())
-            throw Errors.config("Отправка ответа ВС 56 требует Oracle", context);
+            throw Errors.config("Исходящие сигналы ГИС «Антифрод» требуют Oracle", context);
 
          try (PreparedStatement query = tc.getConnection().prepareStatement(PAYLOAD_SQL))
          {
