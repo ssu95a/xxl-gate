@@ -7,6 +7,7 @@ import org.springframework.stereotype.Repository;
 import ru.inversion.datacall.IDataCall;
 import ru.inversion.datacall.SQLCallBuilder;
 import ru.inversion.dataset.ParametersByName;
+import ru.inversion.edo.xxl.error.ErrorDiagnostics;
 import ru.inversion.edo.xxl.error.Errors;
 import ru.inversion.edo.xxl.mi.response.MiAsyncResponse;
 import ru.inversion.edo.xxl.mi.response.item.MiItemApplyResult;
@@ -40,7 +41,7 @@ public class MI_0606_ResponseRepository implements MiItemResultRepository
    private static final int RET_BAD_STATE = 2;
    private static final int RET_ALREADY_APPLIED = 5;
 
-   private static final Set<String> DOCUMENT_SUBMITTED_STATUSES = Set.of("SUCCESS", "ERROR", "VALIDATION_ERROR");
+   private static final String UNSUPPORTED_SUBMITTED_STATUS = "MI_0606_UNSUPPORTED_SUBMITTED_STATUS";
    private static final Pattern DOC_KEY = Pattern.compile("[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}");
    private static final DateTimeFormatter ORACLE_RESPONSE_TIME =
          DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm:ss.SSSSSSSSS xxx", Locale.ROOT);
@@ -65,9 +66,9 @@ public class MI_0606_ResponseRepository implements MiItemResultRepository
       if (!DOC_KEY.matcher(docKey).matches())
          throw Errors.miResponseBadFormat("DOCUMENT_SUBMITTED.docKey must be a UUID", itemParameters);
 
-      String status = submitted.path("status").asText("");
-      if (!DOCUMENT_SUBMITTED_STATUSES.contains(status))
-         throw Errors.miResponseBadFormat("DOCUMENT_SUBMITTED.status is missing or unsupported", itemParameters);
+      String status = submitted.path("status").textValue();
+      if (status == null)
+         throw Errors.miResponseBadFormat("DOCUMENT_SUBMITTED.status must be a string", itemParameters);
 
       Map<String, Object> parameters = Map.of(
             "request_uuid", response.originalRequestId().toString(),
@@ -87,6 +88,22 @@ public class MI_0606_ResponseRepository implements MiItemResultRepository
          {
             call.execute();
             applied = new ApplyResult(call.getReturnValue(), call.get("ret_info"), call.get("req_id"));
+         }
+         catch (Exception failure)
+         {
+            if (!ErrorDiagnostics.hasOracleApplicationCode(failure, UNSUPPORTED_SUBMITTED_STATUS))
+               throw failure;
+
+            try {
+               tc.rollback();
+            }
+            catch (Exception rollbackFailure) {
+               failure.addSuppressed(rollbackFailure);
+               throw failure;
+            }
+            throw Errors.miResponseBadFormat("Unsupported DOCUMENT_SUBMITTED.status", failure,
+                  Attrs.create(itemParameters).put("payload_field", "status")
+                        .put("error_code", UNSUPPORTED_SUBMITTED_STATUS).toMap());
          }
 
          if (applied.accepted())

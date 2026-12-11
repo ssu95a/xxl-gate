@@ -5,6 +5,7 @@ import org.springframework.stereotype.Repository;
 import ru.inversion.datacall.IDataCall;
 import ru.inversion.datacall.SQLCallBuilder;
 import ru.inversion.dataset.ParametersByName;
+import ru.inversion.edo.xxl.error.ErrorDiagnostics;
 import ru.inversion.edo.xxl.error.Errors;
 import ru.inversion.edo.xxl.util.Attrs;
 import ru.inversion.edo.xxl.xxi.db.XxiRepositoryExecutor;
@@ -18,6 +19,7 @@ import java.net.URL;
 import java.sql.Timestamp;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
+import java.util.Map;
 import java.util.UUID;
 
 
@@ -48,7 +50,8 @@ public class Repository_607
 
    private static final String PROCESS_DOCUMENT_RECEIVED = "MI_0607.process_Document_Received";
 
-   static final String DUPLICATE_REQUEST           = "MI_0607_DUPLICATE_REQUEST";
+   static final String DUPLICATE_REQUEST = "MI_0607_DUPLICATE_REQUEST";
+   private static final String INVALID_DOC_TYPE = "MI_0607_INVALID_DOC_TYPE";
 
    private static final int RET_FAIL               = -1;
    private static final int RET_OK                 = 0;
@@ -141,6 +144,7 @@ public class Repository_607
    )
       throws Exception
    {
+
       try
       {
          /*
@@ -151,10 +155,8 @@ public class Repository_607
          if( tc.getConnection().getAutoCommit() )
              tc.getConnection().setAutoCommit(false);
 
-         boolean postgreSql = tc.isPostgreSql();
-
          // Для Oracle DATE передаём время в UTC через JDBC Timestamp.
-         Object documentDate = postgreSql ? docDate : Timestamp.valueOf(docDate.withOffsetSameInstant(ZoneOffset.UTC).toLocalDateTime());
+         Object documentDate = !tc.isOracle() ? docDate : Timestamp.valueOf(docDate.withOffsetSameInstant(ZoneOffset.UTC).toLocalDateTime());
 
          ReceiveResult result;
 
@@ -179,7 +181,7 @@ public class Repository_607
                  .execute()
             )
             {
-               result = readResult( call, postgreSql );
+               result = readResult( call, tc.isOracle() );
             }
          }
 
@@ -199,6 +201,10 @@ public class Repository_607
           * включая MI journal, созданный текущим вызовом.
           */
          rollbackWithSuppressed( tc, failure );
+
+         if (failure.getSuppressed().length == 0 && ErrorDiagnostics.hasOracleApplicationCode(failure, INVALID_DOC_TYPE))
+            throw Errors.miBusinessPayloadBadFormat("Недопустимый DOCUMENT_RECEIVED.docType", failure,
+                  Map.of("doc_type", docType, "payload_field", "docType", "error_code", INVALID_DOC_TYPE));
 
          throw failure;
       }
@@ -295,11 +301,6 @@ public class Repository_607
 
       if( S.isNullOrEmpty(docType) )
           throw Errors.contract( "DOCUMENT_RECEIVED.docType отсутствует" );
-
-      String normalizedDocType = docType.trim().toUpperCase();
-
-      if( !"UNO".equals(normalizedDocType) && !"UPO".equals(normalizedDocType))
-           throw Errors.contract( "Недопустимый DOCUMENT_RECEIVED.docType", U.toMap("doc_type", docType ) );
 
       if( docDate == null)
           throw Errors.contract( "DOCUMENT_RECEIVED.docDate отсутствует" );

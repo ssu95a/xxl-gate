@@ -4,6 +4,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Repository;
 import ru.inversion.datacall.IDataCall;
 import ru.inversion.datacall.SQLCallBuilder;
+import ru.inversion.edo.xxl.error.ErrorDiagnostics;
 import ru.inversion.edo.xxl.error.Errors;
 import ru.inversion.edo.xxl.util.Attrs;
 import ru.inversion.edo.xxl.xxi.command.XxiCommandStatus;
@@ -22,6 +23,7 @@ public class Repository_608
 {
    static final String OPERATION = "MI_0606_Api.apply_Document_Status";
    private static final String APPLY_DOCUMENT_STATUS = "MI_0608.apply_Document_Status";
+   private static final String UNSUPPORTED_DOCUMENT_STATE = "MI_0606_UNSUPPORTED_DOCUMENT_STATE";
    private static final URL DEF_XML = Repository_608.class.getResource("plsql/def.xml");
    private static final DateTimeFormatter ORACLE_RESPONSE_TIME =
          DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm:ss.SSSSSSSSS xxx", Locale.ROOT);
@@ -72,7 +74,12 @@ public class Repository_608
             }
             catch (Exception rollbackFailure) {
                failure.addSuppressed(rollbackFailure);
+               throw failure;
             }
+            if (ErrorDiagnostics.hasOracleApplicationCode(failure, UNSUPPORTED_DOCUMENT_STATE))
+               throw Errors.miBusinessPayloadBadFormat("Недопустимый DOCUMENT_STATUS.state", failure,
+                     Attrs.create(diagnostics).put("payload_field", "state")
+                           .put("error_code", UNSUPPORTED_DOCUMENT_STATE).toMap());
             throw failure;
          }
       });

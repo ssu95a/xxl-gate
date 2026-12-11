@@ -145,6 +145,15 @@ public final class ErrorDiagnostics
       return matcher.find() ? matcher.group(1) : null;
    }
 
+   public static boolean hasOracleApplicationCode(Throwable failure, String applicationCode)
+   {
+      String prefix = "ORA-20002: " + applicationCode + ":";
+      return causes(failure).stream()
+            .takeWhile(cause -> "reported".equals(cause.relation()) || "cause".equals(cause.relation()))
+            .anyMatch(cause -> Integer.valueOf(20002).equals(cause.vendorCode())
+                  && cause.message() != null && cause.message().startsWith(prefix));
+   }
+
    public static String oracleLayer(String message, String location)
    {
       String reported = reportedLayer(message);
