@@ -76,7 +76,7 @@ public class Repository_608
                failure.addSuppressed(rollbackFailure);
                throw failure;
             }
-            if (ErrorDiagnostics.hasOracleApplicationCode(failure, UNSUPPORTED_DOCUMENT_STATE))
+            if (ErrorDiagnostics.hasDatabaseApplicationCode(failure, UNSUPPORTED_DOCUMENT_STATE))
                throw Errors.miBusinessPayloadBadFormat("Недопустимый DOCUMENT_STATUS.state", failure,
                      Attrs.create(diagnostics).put("payload_field", "state")
                            .put("error_code", UNSUPPORTED_DOCUMENT_STATE).toMap());

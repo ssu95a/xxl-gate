@@ -144,8 +144,7 @@ public class Repository_607
    )
       throws Exception
    {
-
-      try
+     try
       {
          /*
           * MI_0607_Api не выполняет COMMIT.
@@ -155,6 +154,7 @@ public class Repository_607
          if( tc.getConnection().getAutoCommit() )
              tc.getConnection().setAutoCommit(false);
 
+         boolean postgreSql = tc.isPostgreSql();
          // Для Oracle DATE передаём время в UTC через JDBC Timestamp.
          Object documentDate = !tc.isOracle() ? docDate : Timestamp.valueOf(docDate.withOffsetSameInstant(ZoneOffset.UTC).toLocalDateTime());
 
@@ -202,7 +202,7 @@ public class Repository_607
           */
          rollbackWithSuppressed( tc, failure );
 
-         if (failure.getSuppressed().length == 0 && ErrorDiagnostics.hasOracleApplicationCode(failure, INVALID_DOC_TYPE))
+         if (failure.getSuppressed().length == 0 && ErrorDiagnostics.hasDatabaseApplicationCode(failure, INVALID_DOC_TYPE))
             throw Errors.miBusinessPayloadBadFormat("Недопустимый DOCUMENT_RECEIVED.docType", failure,
                   Map.of("doc_type", docType, "payload_field", "docType", "error_code", INVALID_DOC_TYPE));
 

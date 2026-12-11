@@ -91,7 +91,7 @@ public class MI_0606_ResponseRepository implements MiItemResultRepository
          }
          catch (Exception failure)
          {
-            if (!ErrorDiagnostics.hasOracleApplicationCode(failure, UNSUPPORTED_SUBMITTED_STATUS))
+            if (!ErrorDiagnostics.hasDatabaseApplicationCode(failure, UNSUPPORTED_SUBMITTED_STATUS))
                throw failure;
 
             try {
