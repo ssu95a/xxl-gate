@@ -1,5 +1,7 @@
 package ru.inversion.edo.xxl.error;
 
+import org.postgresql.util.PSQLException;
+
 import java.sql.SQLException;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -143,6 +145,24 @@ public final class ErrorDiagnostics
          return null;
       var matcher = REPORTED_LOCATION.matcher(message);
       return matcher.find() ? matcher.group(1) : null;
+   }
+
+   public static boolean hasDatabaseApplicationCode(Throwable failure, String applicationCode)
+   {
+      String prefix = "ORA-20002: " + applicationCode + ":";
+      for (int depth = 0; failure != null && depth < MAX_CAUSES; depth++, failure = failure.getCause())
+      {
+         if (failure instanceof PSQLException postgres && "MI001".equals(postgres.getSQLState()))
+         {
+            var message = postgres.getServerErrorMessage();
+            if (message != null && applicationCode.equals(message.getMessage()))
+               return true;
+         }
+         if (failure instanceof SQLException sql && sql.getErrorCode() == 20002
+               && sql.getMessage() != null && sql.getMessage().startsWith(prefix))
+            return true;
+      }
+      return false;
    }
 
    public static String oracleLayer(String message, String location)

@@ -24,7 +24,6 @@ import java.util.regex.Pattern;
 public class Handler_608 implements MiBusinessRequestHandler
 {
    static final int INF_ID = 608;
-   private static final Set<String> STATES = Set.of("PROCESSED", "ERROR_STATE", "ERROR_INTERNAL", "ERROR_PROCESSING");
    private static final Pattern DOC_KEY = Pattern.compile("[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}");
 
    private final Repository_608 repository;
@@ -50,8 +49,8 @@ public class Handler_608 implements MiBusinessRequestHandler
          throw Errors.miBusinessPayloadBadFormat("DOCUMENT_STATUS.notFound должен быть boolean", context);
 
       String state = stateField.textValue();
-      if (state == null || !STATES.contains(state))
-         throw Errors.miBusinessPayloadBadFormat("Недопустимый DOCUMENT_STATUS.state", context);
+      if (state == null)
+         throw Errors.miBusinessPayloadBadFormat("DOCUMENT_STATUS.state должен быть строкой", context);
 
       String docKey = payload.path("docKey").textValue();
       if (docKey == null || !DOC_KEY.matcher(docKey).matches())
