@@ -130,6 +130,32 @@
     </expression>
 
 
+    <expression name="MI_0054.apply_Signal_Received" lang="PL_SQL">
+        <script><![CDATA[
+        BEGIN
+            MI_0054_Api.apply_Signal_Received(
+                :original_request_uuid, :message_uuid, :correlation_id,
+                :sig_type_id, :sig_id,
+                TO_TIMESTAMP_TZ(:sig_dt, 'YYYY-MM-DD HH24:MI:SS.FF9 TZH:TZM'),
+                :sig_payload, :req_id, :itm_id, :_return, :ret_info
+            );
+        END;
+        ]]></script>
+        <parameters>
+            <parameter name="original_request_uuid" mode="IN" sqlType="VARCHAR"/>
+            <parameter name="message_uuid" mode="IN" sqlType="VARCHAR"/>
+            <parameter name="correlation_id" mode="IN" sqlType="VARCHAR"/>
+            <parameter name="sig_type_id" mode="IN" sqlType="VARCHAR"/>
+            <parameter name="sig_id" mode="IN" sqlType="VARCHAR"/>
+            <parameter name="sig_dt" mode="IN" sqlType="VARCHAR"/>
+            <parameter name="sig_payload" mode="IN" sqlType="CLOB" logValue="false"/>
+            <parameter name="req_id" mode="OUT" sqlType="NUMERIC" javaType="long"/>
+            <parameter name="itm_id" mode="OUT" sqlType="NUMERIC" javaType="long"/>
+            <parameter name="_return" mode="OUT" sqlType="INTEGER"/>
+            <parameter name="ret_info" mode="OUT" sqlType="VARCHAR"/>
+        </parameters>
+    </expression>
+
     <expression name="MI_0202.apply_Request" lang="PL_SQL">
         <script><![CDATA[
         BEGIN
