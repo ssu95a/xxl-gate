@@ -146,11 +146,11 @@ public class MI_0600_IncomingRepository
       MiBusinessPayload payload = request.payload();
       MI_0600_Repository.CreateResult created;
       try (InputStream zipData = payload.openStream()) {
-         ParametersByName args = createZipParameters(request.infId(), zipName, zipData, payload.size(), List.of(), 0)
+         ParametersByName args = createZipParameters(request.infId(), zipName, zipData, payload.size(), List.of())
                .put("original_request_uuid", request.originalRequestId())
                .put("message_uuid", request.messageId())
                .toParameters();
-         created = callCreateRequestNoCommit(tc, args, true);
+         created = callCreateRequestNoCommit(tc, args);
       }
       catch (IOException failure) {
          throw Errors.miBusinessRequestFailed("Не удалось прочитать входящий ZIP MI_0600", failure, request.dump());

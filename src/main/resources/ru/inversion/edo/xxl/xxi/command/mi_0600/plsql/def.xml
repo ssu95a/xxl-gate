@@ -18,14 +18,6 @@
         </parameters>
     </expression>
 
-    <expression name= "MI_0600.send_Pending" lang="JDBC">
-        <script><![CDATA[{call MI_0600_Api.send_pending( :_return, :ret_info )}]]></script>
-        <parameters>
-            <parameter name="_return"  mode="OUT" sqlType="INTEGER" javaType="int"/>
-            <parameter name="ret_info" mode="OUT" sqlType="VARCHAR"/>
-        </parameters>
-    </expression>
-
     <expression name="MI_0607.process_Document_Received" lang="JDBC">
         <script><![CDATA[
         {call MI_0607_Api.process_Document_Received(
