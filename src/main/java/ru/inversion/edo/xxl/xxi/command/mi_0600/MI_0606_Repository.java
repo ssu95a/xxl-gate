@@ -44,12 +44,12 @@ public class MI_0606_Repository
    private final ObjectMapper objectMapper;
 
    /** */
-   public Registration createRequest(long outfileId)
+   public long createRequest(long outfileId)
    {
       return db.execute(CREATE_REQUEST, Map.of("outfile_id", outfileId), tc -> {
          try {
 
-            Registration registration;
+            Long reqId;
 
             try (
                   IDataCall call = SQLCallBuilder.NEW(tc)
@@ -67,14 +67,12 @@ public class MI_0606_Repository
                   throw Errors.xxiCallFailed( CREATE_REQUEST, 0L, retCode == null ? -1 : retCode,
                         retCode == null ? "out parameter '_return' is null" : retInfo );
 
-               Long reqId = call.get("req_id");
+               reqId = call.get("req_id");
                if (reqId == null || reqId <= 0)
                   throw Errors.xxiCallFailed( CREATE_REQUEST, 0L, -1, "out parameter 'req_id' must be positive");
-
-               registration = new Registration( reqId, retCode == RET_EXISTS );
             }
             tc.commit();
-            return registration;
+            return reqId;
          } catch (Exception failure) {
             try {
                tc.rollback();
@@ -85,8 +83,6 @@ public class MI_0606_Repository
          }
       });
    }
-
-   public record Registration(long reqId, boolean alreadyRegistered) {}
 
    /** */
    public PayloadDto prepareSendDocument(long reqId)

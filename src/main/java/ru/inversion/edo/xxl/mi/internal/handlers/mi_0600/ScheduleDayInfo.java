@@ -10,8 +10,6 @@ public record ScheduleDayInfo(
 
    boolean isWorkday,
 
-   String scheduleJson,
-
    LocalTime beginTime,
 
    LocalTime endTime,
@@ -22,6 +20,6 @@ public record ScheduleDayInfo(
 {
    public ScheduleDayInfo( boolean useSchedule, LocalDate resolvedDate )
    {
-      this( useSchedule, true, null, null, null, resolvedDate );
+      this( useSchedule, true, null, null, resolvedDate );
    }
 }

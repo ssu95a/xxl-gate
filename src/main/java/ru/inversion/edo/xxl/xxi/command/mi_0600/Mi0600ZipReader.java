@@ -61,7 +61,7 @@ final class Mi0600ZipReader
 
                if (!entry.isDirectory()) {
                   String fileName = path.getFileName().toString().trim();
-                  MI_0600_Repository.validateZipEntryName(fileName);
+                  validateZipEntryName(fileName);
                   names.add(fileName);
                }
             }
@@ -75,5 +75,14 @@ final class Mi0600ZipReader
          throw new ZipException("MI_0600 ZIP contains no files");
 
       return names;
+   }
+
+   private static void validateZipEntryName(String name) throws ZipException
+   {
+      if (name == null || name.isBlank() || name.length() > 300 ||
+            name.equals(".") || name.equals("..") ||
+            name.indexOf('/') >= 0 || name.indexOf('\\') >= 0 ||
+            name.indexOf('\0') >= 0)
+         throw new ZipException("MI_0600 unsafe ZIP filename: " + name);
    }
 }

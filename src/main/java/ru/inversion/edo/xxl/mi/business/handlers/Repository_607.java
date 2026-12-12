@@ -144,7 +144,11 @@ public class Repository_607
    )
       throws Exception
    {
-     try
+      if (!tc.isOracle())
+         throw Errors.config("Обработка DOCUMENT_RECEIVED требует Oracle для вызова " + PROCESS_DOCUMENT_RECEIVED,
+               Map.of("inf_id", infId, "original_request_uuid", originalRequestUuid));
+
+      try
       {
          /*
           * MI_0607_Api не выполняет COMMIT.
@@ -154,9 +158,8 @@ public class Repository_607
          if( tc.getConnection().getAutoCommit() )
              tc.getConnection().setAutoCommit(false);
 
-         boolean postgreSql = tc.isPostgreSql();
          // Для Oracle DATE передаём время в UTC через JDBC Timestamp.
-         Object documentDate = !tc.isOracle() ? docDate : Timestamp.valueOf(docDate.withOffsetSameInstant(ZoneOffset.UTC).toLocalDateTime());
+         Timestamp documentDate = Timestamp.valueOf(docDate.withOffsetSameInstant(ZoneOffset.UTC).toLocalDateTime());
 
          ReceiveResult result;
 
@@ -181,7 +184,7 @@ public class Repository_607
                  .execute()
             )
             {
-               result = readResult( call, tc.isOracle() );
+               result = readResult(call);
             }
          }
 
@@ -211,7 +214,7 @@ public class Repository_607
    }
 
    /** */
-   private static ReceiveResult readResult(IDataCall call, boolean postgreSql )
+   private static ReceiveResult readResult(IDataCall call)
    {
       Integer retCode = call.getReturnValue();
       if( retCode == null )
@@ -249,8 +252,7 @@ public class Repository_607
          if( parseResult == null )
              throw Errors.xxiCallFailed( PROCESS_DOCUMENT_RECEIVED, reqId, retCode, "out parameter 'parse_result' is null", null );
 
-         // Для PostgreSQL сохраняем прежнюю трактовку parse_result.
-         outfileId = postgreSql ? parseResult : call.get("outfile_id");
+         outfileId = call.get("outfile_id");
       }
 
       return new ReceiveResult(retCode, retInfo, reqId, itmId, baseId, fileType, parseResult, outfileId);
@@ -358,22 +360,10 @@ public class Repository_607
          return retCode == RET_OK;
       }
 
-      /** Новый DOCUMENT_RECEIVED полностью обработан. */
-      public boolean processed()
-      {
-         return retCode == RET_OK;
-      }
-
       /** Повтор бизнесового requestId входящего документа. */
       public boolean duplicate()
       {
          return isDuplicateRequest(retCode, retInfo);
-      }
-
-      /** Отрицательный результат обработки с сохранённым журналом. */
-      public boolean businessFailed()
-      {
-         return retCode == RET_CREATE_BASE_FAILED || retCode == RET_DOC_TYPE_MISMATCH || retCode == RET_PARSING_FAILED;
       }
    }
 }

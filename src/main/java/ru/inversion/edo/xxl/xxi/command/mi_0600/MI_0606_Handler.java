@@ -99,8 +99,7 @@ public class MI_0606_Handler extends XxiCommandHandler implements XxiDirectComma
                Map.of("inf_id", INF_ID, "call_uuid", request.getCallUuid())
          );
 
-      MI_0606_Repository.Registration registration = repository.createRequest(outfileId);
-      long reqId = registration.reqId();
+      long reqId = repository.createRequest(outfileId);
 
       try {
 
