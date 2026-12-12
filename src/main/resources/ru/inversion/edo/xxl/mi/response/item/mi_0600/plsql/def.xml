@@ -1,28 +1,37 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <sql_expr_list>
 
-    <expression name="apply_Item_Result" lang="JDBC">
+    <expression name="apply_Item_Result" lang="PL_SQL">
         <script><![CDATA[
-        { call MI_0600_Api.apply_Item_Result(
-        :request_uuid,
-         :message_uuid,
-         :item_uuid,
-
-         :response_kind,
-
-         :response_code,
-         :response_info,
-         :response_details,
-         :response_time,
-
-         :payload_text,
-
-         :_return,
-         :ret_info
-        )}]]></script>
+        BEGIN
+            MI_0600_Api.apply_Item_Result(
+                p_request_uuid     => :request_uuid,
+                p_message_uuid     => :message_uuid,
+                p_item_uuid        => :item_uuid,
+                p_response_kind    => :response_kind,
+                p_response_code    => :response_code,
+                p_response_info    => :response_info,
+                p_response_details => :response_details,
+                p_response_time    => TO_TIMESTAMP_TZ(:response_time, 'YYYY-MM-DD HH24:MI:SS.FF9 TZH:TZM'),
+                p_payload_text     => :payload_text,
+                p_payload_type     => 'json',
+                p_ret_code         => :_return,
+                p_ret_info         => :ret_info
+            );
+        END;
+        ]]></script>
         <parameters>
-            <parameter name="_return" mode="OUT" sqlType="INTEGER"/>
-            <parameter name="ret_info" mode="OUT" sqlType="VARCHAR"/>
+            <parameter name="request_uuid"     mode="IN"  sqlType="VARCHAR"/>
+            <parameter name="message_uuid"     mode="IN"  sqlType="VARCHAR"/>
+            <parameter name="item_uuid"        mode="IN"  sqlType="VARCHAR"/>
+            <parameter name="response_kind"    mode="IN"  sqlType="INTEGER"/>
+            <parameter name="response_code"    mode="IN"  sqlType="VARCHAR"/>
+            <parameter name="response_info"    mode="IN"  sqlType="VARCHAR"/>
+            <parameter name="response_details" mode="IN"  sqlType="CLOB"/>
+            <parameter name="response_time"    mode="IN"  sqlType="VARCHAR"/>
+            <parameter name="payload_text"     mode="IN"  sqlType="CLOB"/>
+            <parameter name="_return"         mode="OUT" sqlType="INTEGER"/>
+            <parameter name="ret_info"        mode="OUT" sqlType="VARCHAR"/>
         </parameters>
     </expression>
 
