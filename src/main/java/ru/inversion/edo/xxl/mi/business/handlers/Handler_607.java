@@ -44,7 +44,8 @@ import java.util.UUID;
 
 
 /**
- * 607 / DOCUMENT_RECEIVED.
+ * ВС 607 DOCUMENT_RECEIVED, MI -> XXL -> БД.
+ * Разбирает входной JSON, передаёт документ в Oracle. После COMMIT запускает 606 при наличии OUTFILE_ID.
  */
 @Component
 @RequiredArgsConstructor
@@ -66,14 +67,14 @@ public class Handler_607 implements MiBusinessRequestHandler
    private final MI_0606_Handler outgoing606;
 
 
-   /** */
+   /** Регистрирует входящий маршрут DOCUMENT_RECEIVED по ВС 607. */
    @Override
    public Set<Integer> infIds()
    {
       return INF_IDS;
    }
 
-   /** */
+   /** Проверяет payload 607, вызывает обработку в БД и возвращает её результат. */
    @Override
    public MiBusinessResult handle(MiBusinessRequest request)
    {
@@ -117,17 +118,7 @@ public class Handler_607 implements MiBusinessRequestHandler
 
       validate( payload, request );
 
-      /*
-       * Один вызов Repository:
-       *
-       * MI_REQ
-       * MI_0600
-       * MI_0600_F
-       * RSD_BASES
-       * RD_PKG.Parsing
-       *
-       * выполняются внутри одного DB-call.
-       */
+      // Один вызов БД ведёт журнал MI_REQ/MI_0600/MI_0600_F и запускает обработку RSD_BASES через RD_PKG.
       Repository_607.ReceiveResult result =
         repository.processDocumentReceived (
 
@@ -187,7 +178,7 @@ public class Handler_607 implements MiBusinessRequestHandler
       );
    }
 
-   /** */
+   /** Передаёт OUTFILE_ID в 606 после COMMIT 607. Сбой отправки фиксирует отдельно. */
    private void sendOutgoing606(int infId, long incomingReqId, long outfileId)
    {
       UUID callUuid = UUID.randomUUID();
@@ -216,7 +207,7 @@ public class Handler_607 implements MiBusinessRequestHandler
       }
    }
 
-   /** */
+   /** Проверяет обязательные поля JSON, включая responseDateTime и байты file. */
    private static void validate( DocumentReceived payload, MiBusinessRequest request )
    {
       if( payload == null )
@@ -242,9 +233,10 @@ public class Handler_607 implements MiBusinessRequestHandler
    }
 
 
-   /**  Интерпретирует ISO дату-время без смещения в зоне отправителя. */
+   /** Разбирает ISO дату-время 607. Для значения без смещения использует Europe/Moscow. */
    private static final class DocumentDateTimeDeserializer extends JsonDeserializer<OffsetDateTime>
    {
+      /** Принимает форму со смещением и локальное время с однозначным смещением зоны. */
       @Override
       public OffsetDateTime deserialize(JsonParser parser, DeserializationContext context) throws IOException
       {
@@ -271,7 +263,7 @@ public class Handler_607 implements MiBusinessRequestHandler
    }
 
    /**
-    * Jackson сам декодирует Base64 -> byte[].
+    * Входной JSON 607. Jackson декодирует поле file из Base64 в byte[].
     * <p>
     * resolutionId / resolutions пока игнорируются:
     * они не участвуют в обработке DOCUMENT_RECEIVED.

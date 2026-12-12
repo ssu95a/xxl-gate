@@ -28,6 +28,11 @@ import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 
+/**
+ * ВС 606 DOCUMENT_SUBMITTED, MI -> XXL -> БД. ACK на отправку документа.
+ * Oracle оставляет 606 в SENT при SUCCESS. ERROR и VALIDATION_ERROR завершают запрос в журнале MI.
+ * Окончательный статус документа после успешного ACK приходит отдельным ВС 608.
+ */
 @Repository
 @RequiredArgsConstructor
 public class MI_0606_ResponseRepository implements MiItemResultRepository
@@ -50,12 +55,17 @@ public class MI_0606_ResponseRepository implements MiItemResultRepository
    private final ReqRepository reqRepository;
    private final ObjectMapper objectMapper;
 
+   /** Регистрирует обработку ITEM_RESULT на исходящий ВС 606. */
    @Override
    public Set<Integer> infIds()
    {
       return Set.of(INF_ID);
    }
 
+   /**
+    * Разбирает ACK и применяет его в БД по requestId и docKey.
+    * При гонке ACK с фиксацией SENT разрешает повтор обработки ACK.
+    */
    @Override
    public MiItemApplyResult applyItem(MiAsyncResponse response, MiAsyncItemResult item, int itemIndex)
    {
@@ -127,7 +137,7 @@ public class MI_0606_ResponseRepository implements MiItemResultRepository
 
       if (Integer.valueOf(RET_BAD_STATE).equals(result.code()) && result.reqId() != null)
       {
-         // MI can deliver the ACK between publication and the commit of to_Sent.
+         // MI может вернуть ACK между публикацией 606 и COMMIT перехода в SENT.
          XxiCommandStatus requestStatus = XxiCommandStatus.of(reqRepository.getRequest(result.reqId()).getStatus());
          if (requestStatus == XxiCommandStatus.STATUS_IN_WORK || requestStatus == XxiCommandStatus.STATUS_SENT
                || requestStatus == XxiCommandStatus.STATUS_DONE)
@@ -138,6 +148,7 @@ public class MI_0606_ResponseRepository implements MiItemResultRepository
       throw Errors.miResponseApplyFailed("XXI failed to apply DOCUMENT_SUBMITTED", null, failureParameters);
    }
 
+   /** Читает JSON DOCUMENT_SUBMITTED из элемента ITEM_RESULT. */
    private JsonNode readDocumentSubmitted(MiAsyncItemResult item, Map<String, Object> parameters)
    {
       var payload = item.payload();
@@ -157,8 +168,10 @@ public class MI_0606_ResponseRepository implements MiItemResultRepository
       }
    }
 
+   /** Результат Oracle по ACK и REQ_ID исходящего документа 606. */
    private record ApplyResult(Integer code, String info, Long reqId)
    {
+      /** Считает успешными применение ACK и его идемпотентный повтор. */
       boolean accepted()
       {
          return Integer.valueOf(RET_OK).equals(code) || Integer.valueOf(RET_ALREADY_APPLIED).equals(code);

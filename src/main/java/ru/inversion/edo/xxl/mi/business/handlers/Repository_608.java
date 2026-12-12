@@ -17,6 +17,10 @@ import java.time.format.DateTimeFormatter;
 import java.util.Locale;
 import java.util.UUID;
 
+/**
+ * ВС 608 DOCUMENT_STATUS, XXL -> БД. Вызывает MI_0606_Api.apply_Document_Status.
+ * Oracle по docKey завершает 606 и меняет RSD_OUTFILES.REC_STATE на 3 при PROCESSED или A при ошибке.
+ */
 @Repository
 @RequiredArgsConstructor
 public class Repository_608
@@ -34,6 +38,10 @@ public class Repository_608
    private final XxiRepositoryExecutor db;
    private final ReqRepository reqRepository;
 
+   /**
+    * Передаёт статус 608 в Oracle и фиксирует новый результат.
+    * Если 606 ещё переходит в SENT, допускает повтор обработки статуса.
+    */
    public ApplyResult applyDocumentStatus(UUID messageId, String docKey, String state, String message, OffsetDateTime responseTime)
    {
       Attrs parameters = Attrs.of("inf_id", Handler_608.INF_ID)
@@ -97,8 +105,10 @@ public class Repository_608
       return applied;
    }
 
+   /** Код, диагностика и идентификаторы исходящего запроса 606. */
    public record ApplyResult(Integer code, String info, Long reqId, Long itmId)
    {
+      /** Считает успешными новое применение и повтор того же сообщения. */
       boolean accepted()
       {
          return Integer.valueOf(RET_OK).equals(code) || Integer.valueOf(RET_ALREADY_APPLIED).equals(code);

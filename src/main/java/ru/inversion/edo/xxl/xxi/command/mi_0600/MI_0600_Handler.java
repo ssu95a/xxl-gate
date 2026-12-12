@@ -16,6 +16,10 @@ import ru.inversion.mi.transport.sync.contract.ScheduleChangeNotification;
 
 import java.util.Set;
 
+/**
+ * ВС 601/603/611, БД -> XXL -> MI.
+ * Готовит к отправке зарегистрированный ZIP. Прямой вызов 601 уведомляет MI о смене расписания.
+ */
 @Component
 public class MI_0600_Handler extends XxiCommandHandler implements XxiDirectCommandHandler
 {
@@ -29,7 +33,7 @@ public class MI_0600_Handler extends XxiCommandHandler implements XxiDirectComma
    private final MiTransport transport;
 
 
-   /** */
+   /** Подключает чтение ZIP из БД и синхронный канал уведомлений MI. */
    public MI_0600_Handler( ReqRepository reqRepository, MiPublisher miPublisher, MI_0600_Repository repository, MiTransport transport )
    {
       super(reqRepository, miPublisher);
@@ -38,7 +42,7 @@ public class MI_0600_Handler extends XxiCommandHandler implements XxiDirectComma
    }
 
 
-   /** */
+   /** Ключ WSP 600 для маршрута отправки из XXI. */
    @Override
    public int wspId()
    {
@@ -46,7 +50,7 @@ public class MI_0600_Handler extends XxiCommandHandler implements XxiDirectComma
    }
 
 
-   /** */
+   /** Упаковывает ZIP из БД в транспортный конверт MI по REQ_ID. */
    @Override
    protected XxlMiEnvelope prepareEnvelope(XxiCommandContext context)
    {
@@ -57,13 +61,13 @@ public class MI_0600_Handler extends XxiCommandHandler implements XxiDirectComma
               .payload(b -> b.contentType(payload.mediaType()).data(payload.data()).dataSize(payload.dataSize())).build();
    }
 
-   /** */
+   /** Регистрирует прямую команду 601 schedule_change_notification. */
    @Override
    public Set<XxiCommandKey> commands() {
       return Set.of( new XxiCommandKey(601, ACTION_SCHEDULE_CHANGE) );
    }
 
-   /** */
+   /** Принимает от XXI команду об изменении расписания. */
    @Override
    public XXLResponse handleDirect( XxiCommandKey command, XXLRequest request )
    {
@@ -74,7 +78,7 @@ public class MI_0600_Handler extends XxiCommandHandler implements XxiDirectComma
       };
    }
 
-   /** */
+   /** Синхронно уведомляет MI и возвращает результат XXI с call_uuid команды. */
    private XXLResponse notifyScheduleChanged(XXLRequest request)
    {
       transport.call( ScheduleChangeNotification.class, null );

@@ -21,6 +21,11 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
+/**
+ * ВС 606 SEND_DOCUMENT, XXL -> MI.
+ * Объединяет прямой вызов из XXI и автоматическую отправку после 607.
+ * Регистрирует документ по OUTFILE_ID. После публикации общий обработчик фиксирует SENT.
+ */
 @Component
 public class MI_0606_Handler extends XxiCommandHandler implements XxiDirectCommandHandler
 {
@@ -34,6 +39,7 @@ public class MI_0606_Handler extends XxiCommandHandler implements XxiDirectComma
 
    private final XxiCommandContextFactory contextFactory;
 
+   /** Подключает регистрацию 606 в БД, захват запроса и публикацию в MI. */
    public MI_0606_Handler (
       ReqRepository reqRepository,
       MiPublisher miPublisher,
@@ -47,22 +53,25 @@ public class MI_0606_Handler extends XxiCommandHandler implements XxiDirectComma
       this.contextFactory = contextFactory;
    }
 
-   /** */
+   /** Группа WSP 600 в реестре обработчиков XXL. */
    @Override
    public int wspId()
    {
       return WSP_ID;
    }
 
+   /** Выделяет маршрут документа 606 внутри WSP 600. */
    @Override
    public Integer infId() { return INF_ID; }
 
+   /** Регистрирует прямую команду 606 send_document для Multi-Bus. */
    @Override
    public Set<XxiCommandKey> commands()
    {
       return Set.of(SEND_DOCUMENT);
    }
 
+   /** Принимает OUTFILE_ID из команды XXI и запускает 606. */
    @Override
    public XXLResponse handleDirect(XxiCommandKey command, XXLRequest request)
    {
@@ -77,7 +86,7 @@ public class MI_0606_Handler extends XxiCommandHandler implements XxiDirectComma
    }
 
    /**
-    * Запускает отправку файла, уже сохранённого обработкой 607.
+    * Запускает 606 после COMMIT обработки 607 по OUTFILE_ID сохранённого файла.
     */
    public XXLResponse sendDocument(long outfileId, UUID callUuid)
    {
@@ -91,7 +100,10 @@ public class MI_0606_Handler extends XxiCommandHandler implements XxiDirectComma
       return sendDocument(outfileId, command);
    }
 
-   /** */
+   /**
+    * Регистрирует 606, захватывает первую попытку и публикует в MI.
+    * При неясном результате публикации сохраняет req_id и признак небезопасного повтора в диагностике.
+    */
    private XXLResponse sendDocument( long outfileId, XXLRequest request)
    {
       if( outfileId <= 0 )
@@ -144,6 +156,7 @@ public class MI_0606_Handler extends XxiCommandHandler implements XxiDirectComma
       }
    }
 
+   /** Возвращает данные зарегистрированного запроса без новой публикации. */
    private static XXLResponse alreadyRegistered(XxiCommandContext context) {
       return XXLResponse.success()
             .action(SEND_DOCUMENT.action())
@@ -153,7 +166,7 @@ public class MI_0606_Handler extends XxiCommandHandler implements XxiDirectComma
             .build();
    }
 
-   /** */
+   /** Формирует конверт MI с JSON документа 606 из сохранённой копии в БД. */
    @Override
    protected XxlMiEnvelope prepareEnvelope(XxiCommandContext context)
    {

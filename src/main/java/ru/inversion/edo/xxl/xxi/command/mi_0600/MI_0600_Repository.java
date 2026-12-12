@@ -18,7 +18,10 @@ import java.sql.SQLException;
 import java.util.List;
 import java.util.Objects;
 
-/** Доступ к архивам MI_0600. */
+/**
+ * ВС 601/603/611, БД -> XXL.
+ * Читает зарегистрированный ZIP из MI_0600.BZIP_DATA по REQ_ID для отправки в MI.
+ */
 @Repository
 @RequiredArgsConstructor
 public class MI_0600_Repository
@@ -39,11 +42,13 @@ public class MI_0600_Repository
       private final long maxBytes;
       private long written;
 
+      /** Задаёт общий лимит записи в буфер ZIP. */
       BoundedOutputStream(OutputStream delegate, long maxBytes) {
          super(delegate);
          this.maxBytes = maxBytes;
       }
 
+      /** Проверяет остаток лимита перед записью байта. */
       @Override public void write(int b) throws IOException {
          if (written >= maxBytes)
             throw new IOException("MI_0600 ZIP/XML size limit exceeded (" + maxBytes + " bytes)");
@@ -51,6 +56,7 @@ public class MI_0600_Repository
          written++;
       }
 
+      /** Проверяет границы блока и общий лимит перед записью. */
       @Override public void write(byte[] b, int offset, int length) throws IOException {
          Objects.checkFromIndexSize(offset, length, b.length);
          if (length > maxBytes - written)
@@ -61,6 +67,7 @@ public class MI_0600_Repository
    }
 
    /**
+    * Читает ровно один непустой ZIP по REQ_ID.
     * ZIP хранится в БД и передаётся транспорту как byte[] без файлового I/O.
     */
    public PayloadDto preparePayload(long reqId)
@@ -106,7 +113,7 @@ public class MI_0600_Repository
    }
 
 
-   /** */
+   /** Читает BLOB в память с лимитом фактического объёма. */
    private static byte[] readBinaryLimited( InputStream in, int maxBytes ) throws IOException
    {
       final RawBAOS result = new RawBAOS();

@@ -13,7 +13,10 @@ import java.util.Map;
 import java.util.Set;
 
 
-/** Регистрирует входящий ZIP для выдачи бизнес-модулю из MI_0600. */
+/**
+ * ВС 602/604/612, MI -> XXL -> БД.
+ * Регистрирует входящий ZIP для выдачи бизнес-модулю из MI_0600.
+ */
 @Component
 @RequiredArgsConstructor
 public class Handler_600 implements MiBusinessRequestHandler
@@ -22,7 +25,7 @@ public class Handler_600 implements MiBusinessRequestHandler
 
    private final MI_0600_IncomingRepository repository;
 
-   /** */
+   /** Входящие ВС с общим контрактом ZIP. */
    @Override
    public Set<Integer> infIds()
    {
@@ -30,7 +33,7 @@ public class Handler_600 implements MiBusinessRequestHandler
    }
 
 
-   /** */
+   /** Направляет ZIP в БД и возвращает REQ_ID, ITM_ID и число файловых записей. */
    @Override
    public MiBusinessResult handle( MiBusinessRequest request )
    {

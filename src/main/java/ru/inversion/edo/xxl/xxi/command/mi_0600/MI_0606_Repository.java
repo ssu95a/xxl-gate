@@ -23,8 +23,8 @@ import java.util.Map;
 import java.util.UUID;
 
 /**
- * SEND_DOCUMENT
- * готовит и отправляет документ созданный бизнес-модулем
+ * ВС 606 SEND_DOCUMENT, XXL -> БД -> XXL.
+ * Регистрирует файл бизнес-модуля по RSD_OUTFILES.ID. Готовит JSON из сохранённой копии для отправки в MI.
  */
 @Repository
 @RequiredArgsConstructor
@@ -43,7 +43,7 @@ public class MI_0606_Repository
    private final XxiRepositoryExecutor db;
    private final ObjectMapper objectMapper;
 
-   /** */
+   /** Фиксирует регистрацию 606 или возвращает существующий REQ_ID при коде 4. */
    public long createRequest(long outfileId)
    {
       return db.execute(CREATE_REQUEST, Map.of("outfile_id", outfileId), tc -> {
@@ -84,7 +84,7 @@ public class MI_0606_Repository
       });
    }
 
-   /** */
+   /** Собирает JSON SEND_DOCUMENT с docKey и содержимым файла в Base64. */
    public PayloadDto prepareSendDocument(long reqId)
    {
       SendDocumentData data = loadSendDocument(reqId);
@@ -117,14 +117,14 @@ public class MI_0606_Repository
    }
 
 
-   /** */
+   /** Читает сохранённые данные 606 в сессии БД по REQ_ID. */
    private SendDocumentData loadSendDocument(long reqId)
    {
       return db.execute( PREPARE_SEND_DOCUMENT, U.toMap( "req_id", reqId ),tc -> loadSendDocument( tc, reqId ) );
    }
 
 
-   /** */
+   /** Читает и проверяет OUT процедуры prepare_Send_Document, включая BLOB. */
    private static SendDocumentData loadSendDocument( TaskContext tc, long reqId )
       throws Exception
    {
@@ -147,12 +147,7 @@ public class MI_0606_Repository
          if( retCode == null )
              throw Errors.xxiCallFailed( PREPARE_SEND_DOCUMENT, reqId, -1, "out parameter '_return' is null", null );
 
-         /*
-          * prepare_Send_Document не имеет отрицательного business-result.
-          *
-          * Если request уже дошёл до send-handler, его journal обязан
-          * позволять полностью восстановить SEND_DOCUMENT.
-          */
+         // Ошибка prepare_Send_Document означает, что журнал 606 не позволяет восстановить SEND_DOCUMENT.
          if( retCode != RET_OK )
              throw Errors.xxiCallFailed( PREPARE_SEND_DOCUMENT, reqId, retCode, retInfo, null );
 
@@ -163,10 +158,7 @@ public class MI_0606_Repository
          String fileName  = call.get("file_name");
          Blob fileBody    = call.get("file_body");
 
-         /*
-          * Некорректные значения здесь являются технической ошибкой,
-          * а не ошибкой внешнего protocol payload.
-          */
+         // Некорректные OUT указывают на ошибку исходящего журнала 606.
          if( S.isNullOrEmpty(taskId) )
             throw Errors.xxiCallFailed( PREPARE_SEND_DOCUMENT, reqId, retCode, "out parameter 'task_id' is empty", null );
 
@@ -208,11 +200,7 @@ public class MI_0606_Repository
             if( length <= 0)
                 throw Errors.xxiCallFailed( PREPARE_SEND_DOCUMENT, reqId, retCode, "out parameter 'file_body' is empty", null );
 
-            /*
-             * SEND_DOCUMENT сейчас всё равно строится как byte[]
-             * и затем Base64 string, поэтому payload > Integer.MAX_VALUE
-             * принципиально не может быть обработан этой моделью.
-             */
+            // Для Base64 файл читается в byte[]. Math.toIntExact отсекает размер свыше Integer.MAX_VALUE.
             int size = Math.toIntExact(length);
             content = fileBody.getBytes( 1L, size );
          }
@@ -239,7 +227,7 @@ public class MI_0606_Repository
    }
 
 
-   /** */
+   /** Поля и байты документа 606, прочитанные из БД. */
    private record SendDocumentData (
 
       UUID   taskId,
@@ -254,7 +242,7 @@ public class MI_0606_Repository
    { }
 
 
-   /** */
+   /** JSON-контракт SEND_DOCUMENT для MI, docContent содержит Base64. */
    private record SendDocumentPayload(
 
       String type,

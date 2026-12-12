@@ -17,10 +17,16 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipException;
 import java.util.zip.ZipInputStream;
 
+/**
+ * ВС 602/604/612, MI -> XXL. Проверка ZIP перед записью в БД.
+ * Сверяет структуру и CRC. Извлекает имена в памяти, исходные байты остаются неизменными.
+ */
 final class Mi0600ZipReader
 {
+   /** Утилита анализа ZIP без собственного состояния. */
    private Mi0600ZipReader() {}
 
+   /** Возвращает имя на каждую файловую запись. Одинаковые имена из разных каталогов сохраняются. */
    static List<String> fileNames(byte[] bytes) throws IOException
    {
       try (var source = new SeekableInMemoryByteChannel(bytes)) {
@@ -28,6 +34,7 @@ final class Mi0600ZipReader
       }
    }
 
+   /** Сверяет локальные записи с центральным каталогом и проверяет пути. */
    private static List<String> fileNames(SeekableByteChannel source) throws IOException
    {
       List<String> names = new ArrayList<>();
@@ -77,6 +84,7 @@ final class Mi0600ZipReader
       return names;
    }
 
+   /** Проверяет базовое имя, передаваемое в MI_0600_F. */
    private static void validateZipEntryName(String name) throws ZipException
    {
       if (name == null || name.isBlank() || name.length() > 300 ||

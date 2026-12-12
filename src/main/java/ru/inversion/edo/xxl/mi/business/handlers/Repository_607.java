@@ -24,23 +24,11 @@ import java.util.UUID;
 
 
 /**
- * Репозиторий вида сведений 607 / DOCUMENT_RECEIVED.
- * <p>
- * Вся DB-операция выполняется одним вызовом
- * <p>
- * PL/SQL {@code MI_0607_Api.process_Document_Received: }
- *<ol>
- *    <li>MI_REQ
- *    <li>MI_0600
- *    <li>MI_0600_F
- *    <li>RSD_BASES
- *    <li>RD_PKG.Parsing
- *</ol>
- * Package не выполняет COMMIT.
- * <p>
- * COMMIT сохраняет новый журнал MI_REQ/MI_0600 и результат обработки.
- * При дубле requestId, технической ошибке или нарушении JDBC-контракта
- * текущая транзакция откатывается.
+ * ВС 607 DOCUMENT_RECEIVED, XXL -> БД.
+ * Один вызов MI_0607_Api.process_Document_Received ведёт журнал MI_REQ/MI_0600/MI_0600_F
+ * и обрабатывает RSD_BASES через RD_PKG.CreateBase и RD_PKG.Parsing.
+ * XXL управляет транзакцией. COMMIT сохраняет журнал и результат обработки.
+ * При дубле requestId, технической ошибке или нарушении JDBC-контракта выполняется ROLLBACK.
  */
 @Repository
 @RequiredArgsConstructor
@@ -64,9 +52,8 @@ public class Repository_607
 
 
    /**
-    * Обработать DOCUMENT_RECEIVED.
-    * <p>
-    * fileBody содержит уже декодированное Base64-содержимое поля file.
+    * Передаёт документ 607 в БД и возвращает идентификаторы обработки.
+    * fileBody содержит уже декодированные байты поля file.
     */
    public ReceiveResult processDocumentReceived (
 
@@ -125,7 +112,7 @@ public class Repository_607
    }
 
 
-   /** */
+   /** Связывает JDBC-параметры 607 и фиксирует новый журнал либо откатывает дубль. */
    private static ReceiveResult callProcessDocumentReceived (
 
       TaskContext tc,
@@ -150,11 +137,7 @@ public class Repository_607
 
       try
       {
-         /*
-          * MI_0607_Api не выполняет COMMIT.
-          *
-          * Для business failure пакет откатывает только RSD-часть и оставляет MI journal в текущей транзакции.
-          */
+         // При бизнес-отказе пакет откатывает RSD-часть и оставляет журнал MI для COMMIT в XXL.
          if( tc.getConnection().getAutoCommit() )
              tc.getConnection().setAutoCommit(false);
 
@@ -197,12 +180,7 @@ public class Repository_607
       }
       catch(Exception failure)
       {
-         /*
-          * Unexpected DB/API/JDBC failure не является business result.
-          *
-          * В этом случае уничтожаем всю незавершённую операцию,
-          * включая MI journal, созданный текущим вызовом.
-          */
+         // Технический сбой требует полного отката вызова, включая созданный журнал MI.
          rollbackWithSuppressed( tc, failure );
 
          if (failure.getSuppressed().length == 0 && ErrorDiagnostics.hasDatabaseApplicationCode(failure, INVALID_DOC_TYPE))
@@ -213,7 +191,7 @@ public class Repository_607
       }
    }
 
-   /** */
+   /** Проверяет OUT процедуры 607. При успехе читает OUTFILE_ID для автоматического 606. */
    private static ReceiveResult readResult(IDataCall call)
    {
       Integer retCode = call.getReturnValue();
@@ -258,13 +236,13 @@ public class Repository_607
       return new ReceiveResult(retCode, retInfo, reqId, itmId, baseId, fileType, parseResult, outfileId);
    }
 
-   /** */
+   /** Распознаёт отказ повторного requestId по коду и префиксу Oracle. */
    private static boolean isDuplicateRequest(int retCode, String retInfo)
    {
       return retCode == RET_FAIL && retInfo != null && retInfo.startsWith(DUPLICATE_REQUEST + ":");
    }
 
-   /** */
+   /** Допускает успех и штатные бизнес-отказы с журналом MI. */
    private static boolean isKnownResultCode(int retCode)
    {
       return switch(retCode)
@@ -279,7 +257,7 @@ public class Repository_607
    }
 
 
-   /** */
+   /** Проверяет входной JDBC-контракт 607 до открытия сессии БД. */
    private static void validate (
       UUID originalRequestUuid,
       UUID messageUuid,
@@ -323,7 +301,7 @@ public class Repository_607
    }
 
 
-   /** */
+   /** Откатывает транзакцию и сохраняет исходную причину сбоя. */
    private static void rollbackWithSuppressed(
            TaskContext tc,
            Exception failure)
@@ -340,6 +318,7 @@ public class Repository_607
 
    /**
     * Результат MI_0607_Api.process_Document_Received.
+    * parseResult относится к RD_PKG.Parsing. outfileId указывает файл для 606.
     */
    public record ReceiveResult(
            int retCode,

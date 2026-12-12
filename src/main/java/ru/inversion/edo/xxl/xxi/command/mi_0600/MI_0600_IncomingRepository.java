@@ -18,13 +18,18 @@ import java.sql.Types;
 import java.util.List;
 import java.util.UUID;
 
-/** Публикует входящие архивы MI_0600 в БД для бизнес-модуля. */
+/**
+ * ВС 602/604/612, XXL -> БД.
+ * Публикует входящие архивы MI_0600 в БД для бизнес-модуля через RECEIVE_ARCHIVE.
+ */
 @Repository
 @RequiredArgsConstructor
 public class MI_0600_IncomingRepository
 {
+   /** Сохранённые в БД REQ_ID, ITM_ID и число файловых записей, в том числе при повторе. */
    public record IncomingResult(long reqId, long itmId, int fileCount) { }
 
+   /** Исходный ZIP, число файловых записей и уникальные имена без каталогов. */
    private record IncomingArchive(byte[] bytes, int fileCount, List<String> fileNames) { }
 
    private static final MediaType ZIP_MEDIA_TYPE = MediaType.parseMediaType("application/zip");
@@ -34,7 +39,10 @@ public class MI_0600_IncomingRepository
 
    private final XxiRepositoryExecutor db;
 
-   /** Сохраняет входящий ZIP и публикует его для бизнес-модуля одной транзакцией. */
+   /**
+    * Сохраняет входящий ZIP и публикует его для бизнес-модуля одной транзакцией.
+    * БД выставляет READY_AT. XXL фиксирует результат регистрации.
+    */
    public IncomingResult createIncomingRequest(MiBusinessRequest request)
    {
       var payload = request.payload();
@@ -78,6 +86,7 @@ public class MI_0600_IncomingRepository
       });
    }
 
+   /** Проверяет ZIP до открытия сессии БД. Убирает повторы только из списка имён. */
    private static IncomingArchive readArchive(MiBusinessRequest request)
    {
       byte[] bytes;
@@ -97,6 +106,7 @@ public class MI_0600_IncomingRepository
       }
    }
 
+   /** Передаёт исходный ZIP как BLOB вместе с метаданными и UUID доставки. */
    private static IncomingResult receiveArchive(TaskContext tc, MiBusinessRequest request, String zipName,
                                                 IncomingArchive archive) throws Exception
    {
@@ -124,11 +134,13 @@ public class MI_0600_IncomingRepository
       }
    }
 
+   /** Передаёт UUID в Oracle строкой, сохраняя NULL. */
    private static String uuidText(UUID uuid)
    {
       return uuid == null ? null : uuid.toString();
    }
 
+   /** Разбирает OUT вызова. Код 0 означает новый архив, код 4 возвращает данные исходной записи. */
    private static IncomingResult readReceiveResult(CallableStatement call) throws SQLException
    {
       int code = call.getInt(12);
