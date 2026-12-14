@@ -207,7 +207,10 @@ public class ReqRepository {
       executeXXICall("take_For_Proc", reqId, callUuid, processingInfo(handlerInfo));
    }
 
-   /** Заявляет о недавно зарегистрированном 606-м в рамках той же транзакции, что и проверка соответствия требованиям. */
+   /**
+    * ВС 606, XXL -> БД. Захватывает запрос для первой отправки.
+    * Под блокировкой проверяет NEW и отсутствие отметок прошлой попытки, затем фиксирует IN_WORK.
+    */
    public boolean tryTakeFirst606(long reqId, String handlerInfo, UUID callUuid) {
 
       return db.execute("ReqRepository.tryTakeFirst606", Map.of("req_id", reqId, "call_uuid", callUuid), tc -> {
@@ -235,7 +238,7 @@ public class ReqRepository {
 
             // И take_For_Proc, и reset устанавливают NOTE. Чтение происходит после получения блокировки, поэтому
             // конкурирующая заявка или сброс оператора не могут быть ошибочно приняты за первую попытку.
-            boolean eligible; // право
+            boolean eligible;
             try( PreparedStatement check = connection.prepareStatement(FIRST_606_ATTEMPT) )
             {
                check.setLong(1, reqId);

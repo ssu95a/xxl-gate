@@ -11,24 +11,29 @@ import ru.inversion.utils.converter.TypeConverter;
 import java.time.LocalDate;
 import java.util.Set;
 
+/**
+ * WSP 600, MI -> XXL -> БД. Запрос расписания обмена.
+ * Возвращает MI признак рабочего дня и его временные границы.
+ */
 @Component
 @RequiredArgsConstructor
 public class MI_0600_InternalHandler implements InternalRequestHandler {
 
    final private MI_0600_InternalRepository repo;
 
+   /** Регистрирует входящий запрос MI mi_0600_get_schedule. */
    @Override
    public Set<String> queryTypes() {
       return Set.of("mi_0600_get_schedule");
    }
 
-   /** */
+   /** Запрашивает расписание на requestedDate и формирует ответ MI. */
    @Override
    public InternalResult handle( InternalRequest request ) {
 
       ScheduleDayInfo scheduleDayInfo = repo.getSchedule( TypeConverter.convert( request.params().get("requestedDate"), LocalDate.class ));
 
-      // в MI нужен формат: "working": true,  "allDay": false, "from": "09:00", "to": "18:00"
+      // Формат ответа MI: working, allDay, from и to. Без временных границ allDay = true.
 
       return InternalResult.ok(
          U.toMap(

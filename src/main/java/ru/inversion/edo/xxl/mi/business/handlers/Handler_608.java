@@ -18,7 +18,10 @@ import java.util.Map;
 import java.util.Set;
 import java.util.regex.Pattern;
 
-/** ВС 608 / DOCUMENT_STATUS исходящего документа 606. */
+/**
+ * ВС 608 DOCUMENT_STATUS, MI -> XXL -> БД.
+ * Передаёт окончательный статус исходящего документа 606 по docKey. taskId для этого маршрута не нужен.
+ */
 @Component
 @RequiredArgsConstructor
 public class Handler_608 implements MiBusinessRequestHandler
@@ -29,12 +32,17 @@ public class Handler_608 implements MiBusinessRequestHandler
    private final Repository_608 repository;
    private final ObjectMapper objectMapper;
 
+   /** Регистрирует отдельный входящий маршрут по ВС 608. */
    @Override
    public Set<Integer> infIds()
    {
       return Set.of(INF_ID);
    }
 
+   /**
+    * Пропускает уведомления с notFound или без state.
+    * Валидирует форму сообщения и передаёт состояние документа 606 в БД.
+    */
    @Override
    public MiBusinessResult handle(MiBusinessRequest request)
    {
@@ -86,6 +94,7 @@ public class Handler_608 implements MiBusinessRequestHandler
             Map.of("req_id", result.reqId(), "itm_id", result.itmId()), resultContext.toMap());
    }
 
+   /** Читает JSON-объект DOCUMENT_STATUS и сохраняет причину ошибки разбора. */
    private JsonNode readPayload(MiBusinessRequest request, Map<String, Object> context)
    {
       var payload = request.payload();
