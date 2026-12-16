@@ -25,7 +25,7 @@ public class WebUserAuthHandler implements InternalRequestHandler {
 
    public static final String QUERY_TYPE = "WEB-AUTH";
 
-   public static final int ACT_ID = 6138;
+   public static final int ACT_ID = 6139;
 
    private final TaskContextFactory taskContextFactory;
 
