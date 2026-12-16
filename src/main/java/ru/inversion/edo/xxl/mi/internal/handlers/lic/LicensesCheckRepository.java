@@ -28,9 +28,13 @@ public class LicensesCheckRepository {
    private List<Integer> readAvailableLicenses( TaskContext tc, List<Integer> licensesList )
    {
       try( PreparedStatement ps = tc.getConnection().prepareStatement(
+           "SELECT lic_Id FROM mi_lic WHERE QTRN.Get_Bank_Name(issc => lic_Id) IS NOT NULL"
+           /*
            "SELECT coalesce(array_agg(lics.num), ARRAY[]::int4[]) \n" +
            "  FROM unnest(?) AS lics(num)\n" +
-           " WHERE QTRN.Get_Bank_Name(issc => lics.num) IS NOT NULL")
+           " WHERE QTRN.Get_Bank_Name(issc => lics.num) IS NOT NULL"
+            */
+         )
       )
       {
          ps.setArray( 1, ps.getConnection().createArrayOf("int4", licensesList.toArray() ));
