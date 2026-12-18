@@ -8,9 +8,12 @@ import ru.inversion.edo.xxl.transport.MiPublisher;
 import ru.inversion.edo.xxl.transport.XxlMiEnvelope;
 import ru.inversion.edo.xxl.util.Attrs;
 import ru.inversion.edo.xxl.xxi.repo.ReqRepository;
+import ru.inversion.tc.TaskContext;
 import ru.inversion.utils.U;
 
 import java.util.Objects;
+import java.util.function.BiFunction;
+import java.util.function.Supplier;
 
 /**
  * <h6>Базовый Handler бизнес-направления XXI -> S.</h6>
@@ -62,18 +65,35 @@ public abstract class XxiCommandHandler {
 
    protected final XXLResponse sendTaken(XxiCommandContext context)
    {
+      return sendTaken(context, () -> prepareEnvelope(context),
+            () -> reqRepository.toSent(context.reqId(), context.callUuid()),
+            (failure, published) -> handleSendException(context, failure, true, published));
+   }
+
+   /** Публикует готовый конверт после COMMIT и сохраняет итог в той же сессии. */
+   protected final XXLResponse sendTaken(TaskContext tc, XxiCommandContext context, XxlMiEnvelope envelope)
+   {
+      return sendTaken(context, () -> envelope,
+            () -> reqRepository.recordPublicationStatus(tc, context.reqId(), context.callUuid(), true),
+            (failure, published) -> handleSendException(failure, true, published,
+                  () -> reqRepository.recordPublicationStatus(tc, context.reqId(), context.callUuid(), false)));
+   }
+
+   private XXLResponse sendTaken(XxiCommandContext context, Supplier<XxlMiEnvelope> envelopeSupplier,
+                                 StatusUpdate toSent, BiFunction<Exception, Boolean, RuntimeException> onFailure)
+   {
       boolean published = false;
       MiPublishReceipt receipt = null;
 
       try {
-         XxlMiEnvelope envelope = prepareEnvelope(context);
+         XxlMiEnvelope envelope = envelopeSupplier.get();
 
          receipt = Objects.requireNonNull( miPublisher.publishAsync(envelope), "MI publisher returned null receipt" );
 
          published = true;
 
          try {
-            reqRepository.toSent( context.reqId(), context.callUuid() );
+            toSent.apply();
          } catch( Exception e ) {
             throw Errors.miPublishedStatusUpdateFailed (
                  "Контейнер был опубликован в MI, но статус запроса не был изменен на SENT (отправленный)",
@@ -90,7 +110,7 @@ public abstract class XxiCommandHandler {
                  .build();
 
       } catch (Exception exception) {
-         throw handleSendException( context, exception, true, published );
+         throw onFailure.apply(exception, published);
       }
    }
 
@@ -100,10 +120,15 @@ public abstract class XxiCommandHandler {
     * */
    protected RuntimeException handleSendException( XxiCommandContext context, Throwable th, boolean taken, boolean published )
    {
+      return handleSendException(th, taken, published, () -> reqRepository.toError(context.reqId(), context.callUuid()));
+   }
+
+   private static RuntimeException handleSendException(Throwable th, boolean taken, boolean published, StatusUpdate toError)
+   {
       if( taken && !published )
       {
          try {
-            reqRepository.toError( context.reqId(), context.callUuid() );
+            toError.apply();
          } catch (Throwable toErrorFailure) {
             th.addSuppressed(toErrorFailure);
          }
@@ -113,5 +138,11 @@ public abstract class XxiCommandHandler {
           return (RuntimeException)th;
 
       return new RuntimeException(th);
+   }
+
+   @FunctionalInterface
+   private interface StatusUpdate
+   {
+      void apply() throws Exception;
    }
 }

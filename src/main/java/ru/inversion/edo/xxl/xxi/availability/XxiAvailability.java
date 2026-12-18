@@ -19,7 +19,8 @@ public record XxiAvailability(
         String exceptionClass,
         String sqlState,
 
-        Throwable cause
+        Throwable cause,
+        XxiDatabaseIdentity lastConnected
 )
 {
    public XxiAvailability
@@ -59,6 +60,7 @@ public record XxiAvailability(
       return new XxiAvailability(
               XxiAvailabilityState.UNKNOWN,
               "XXI availability has not been checked yet",
+              null,
               null,
               null,
               null,

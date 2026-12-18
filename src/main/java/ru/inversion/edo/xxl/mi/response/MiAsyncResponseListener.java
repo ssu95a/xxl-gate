@@ -8,6 +8,7 @@ import ru.inversion.mi.transport.async.exception.MiTransportRetryException;
 import ru.inversion.mi.transport.async.exception.MiTransportTerminalException;
 import ru.inversion.mi.transport.async.listener.MITransportListener;
 import ru.inversion.mi.transport.async.ReceivedMessage;
+import ru.inversion.edo.xxl.transport.MiTransportQueues;
 import ru.inversion.edo.xxl.util.log.XxlLog;
 
 import java.util.Map;
@@ -38,7 +39,7 @@ public class MiAsyncResponseListener {
 
    private final MiAsyncResponseDispatcher dispatcher;
 
-   @MITransportListener( queue = "${mi-edo.responses:mi-edo.responses}" )
+   @MITransportListener( queue = MiTransportQueues.INCOMING_RESPONSES )
    public void handleResponse( ReceivedMessage message )
    {
       try( XxlLog.Scope ignored = XxlLog.module( XxlLog.Module.ASYNC ) )

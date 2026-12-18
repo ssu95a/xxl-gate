@@ -13,6 +13,8 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.sql.Array;
 import java.sql.CallableStatement;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Types;
 import java.util.List;
@@ -36,12 +38,15 @@ public class MI_0600_IncomingRepository
    private static final String RECEIVE_ARCHIVE = "XXI.MI_0600_INBOX_API.RECEIVE_ARCHIVE";
    private static final String RECEIVE_ARCHIVE_SQL = "{call " + RECEIVE_ARCHIVE
          + "(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)}";
+   private static final String PG_RECEIVE_ARCHIVE = "mi_0600_inbox_api.receive_archive";
+   private static final String PG_RECEIVE_ARCHIVE_SQL = "CALL " + PG_RECEIVE_ARCHIVE
+         + "(?, ?, ?, ?, ?, ?, ?::uuid, ?::uuid, NULL, NULL, NULL, NULL, NULL)";
 
    private final XxiRepositoryExecutor db;
 
    /**
     * Сохраняет входящий ZIP и публикует его для бизнес-модуля одной транзакцией.
-    * БД выставляет READY_AT. XXL фиксирует результат регистрации.
+    * После COMMIT исходный ZIP доступен исполнительному модулю.
     */
    public IncomingResult createIncomingRequest(MiBusinessRequest request)
    {
@@ -63,14 +68,16 @@ public class MI_0600_IncomingRepository
       IncomingArchive archive = readArchive(request);
       var diagnostics = request.dump();
       return db.execute("MI_0600.createIncomingRequest", diagnostics, tc -> {
-         if (!tc.isOracle())
-            throw Errors.config("Приём архивов MI_0600 требует Oracle для вызова " + RECEIVE_ARCHIVE, diagnostics);
+         if (!tc.isOracle() && !tc.isPostgreSql())
+            throw Errors.config("Приём архивов MI_0600 поддерживает Oracle и PostgreSQL", diagnostics);
 
          try {
             if (tc.getConnection().getAutoCommit())
                tc.getConnection().setAutoCommit(false);
 
-            IncomingResult result = receiveArchive(tc, request, zipName, archive);
+            IncomingResult result = tc.isPostgreSql()
+                  ? receivePostgresArchive(tc, request, zipName, archive)
+                  : receiveOracleArchive(tc, request, zipName, archive);
             tc.commit();
             return result;
          }
@@ -107,7 +114,7 @@ public class MI_0600_IncomingRepository
    }
 
    /** Передаёт исходный ZIP как BLOB вместе с метаданными и UUID доставки. */
-   private static IncomingResult receiveArchive(TaskContext tc, MiBusinessRequest request, String zipName,
+   private static IncomingResult receiveOracleArchive(TaskContext tc, MiBusinessRequest request, String zipName,
                                                 IncomingArchive archive) throws Exception
    {
       byte[] bytes = archive.bytes();
@@ -134,6 +141,40 @@ public class MI_0600_IncomingRepository
       }
    }
 
+   /** Вызывает PG-процедуру, которая возвращает одну строку со своими OUT-параметрами. */
+   private static IncomingResult receivePostgresArchive(TaskContext tc, MiBusinessRequest request, String zipName,
+                                                         IncomingArchive archive) throws Exception
+   {
+      try (PreparedStatement call = tc.getConnection().prepareStatement(PG_RECEIVE_ARCHIVE_SQL)) {
+         Array names = tc.getConnection().createArrayOf("varchar", archive.fileNames().toArray(String[]::new));
+         try (AutoCloseable freeNames = names::free) {
+            call.setInt(1, request.infId());
+            call.setString(2, zipName);
+            call.setBytes(3, archive.bytes());
+            call.setInt(4, archive.bytes().length);
+            call.setInt(5, archive.fileCount());
+            call.setArray(6, names);
+            call.setObject(7, request.originalRequestId());
+            call.setObject(8, request.messageId());
+
+            try (ResultSet result = call.executeQuery()) {
+               if (!result.next())
+                  throw Errors.xxiCallFailed(PG_RECEIVE_ARCHIVE, 0L, -1, "Missing RECEIVE_ARCHIVE output row");
+
+               int code = result.getInt("p_ret_code");
+               Integer retCode = result.wasNull() ? null : code;
+               int count = result.getInt("p_saved_files_count");
+               Integer savedCount = result.wasNull() ? null : count;
+
+               return checkedReceiveResult(
+                     PG_RECEIVE_ARCHIVE, retCode, result.getString("p_ret_info"),
+                     result.getLong("p_req_id"), result.getLong("p_itm_id"), savedCount
+               );
+            }
+         }
+      }
+   }
+
    /** Передаёт UUID в Oracle строкой, сохраняя NULL. */
    private static String uuidText(UUID uuid)
    {
@@ -144,16 +185,24 @@ public class MI_0600_IncomingRepository
    private static IncomingResult readReceiveResult(CallableStatement call) throws SQLException
    {
       int code = call.getInt(12);
-      boolean missingCode = call.wasNull();
+      Integer retCode = call.wasNull() ? null : code;
       String info = call.getString(13);
       long reqId = call.getLong(9);
-      if (missingCode || (code != 0 && code != 4))
-         throw Errors.xxiCallFailed(RECEIVE_ARCHIVE, reqId, missingCode ? -1 : code, info);
-
       long itmId = call.getLong(10);
-      int savedCount = call.getInt(11);
-      if (reqId <= 0 || itmId <= 0 || call.wasNull() || savedCount < 0)
-         throw Errors.xxiCallFailed(RECEIVE_ARCHIVE, reqId, code,
+      int count = call.getInt(11);
+      Integer savedCount = call.wasNull() ? null : count;
+
+      return checkedReceiveResult(RECEIVE_ARCHIVE, retCode, info, reqId, itmId, savedCount);
+   }
+
+   private static IncomingResult checkedReceiveResult(String operation, Integer code, String info,
+                                                       long reqId, long itmId, Integer savedCount)
+   {
+      if (code == null || (code != 0 && code != 4))
+         throw Errors.xxiCallFailed(operation, reqId, code == null ? -1 : code, info);
+
+      if (reqId <= 0 || itmId <= 0 || savedCount == null || savedCount < 0)
+         throw Errors.xxiCallFailed(operation, reqId, code,
                "Invalid RECEIVE_ARCHIVE output: req_id=" + reqId + ", itm_id=" + itmId
                      + ", saved_files_count=" + savedCount + ", ret_info=" + info);
 

@@ -16,3 +16,11 @@ spring:
 
 service:
   name: xxl-gate
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: "health,statehealth"
+      path-mapping:
+        statehealth: state-health

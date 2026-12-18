@@ -25,8 +25,6 @@ import java.time.OffsetDateTime;
 @RequiredArgsConstructor
 public class DefaultMiPublisher implements MiPublisher {
 
-   private static final String BUSINESS_RESPONSE_QUEUE = "mi-edo.responder.responses";
-
    final private IMITransport miTransport;
 
    @Override
@@ -57,7 +55,7 @@ public class DefaultMiPublisher implements MiPublisher {
              builder.payload( TypeConverter.convert( e.payload().data(), byte[].class ) );
 
          if( e.kind() == XxlMiEnvelopeKind.MI_BUSINESS_RESPONSE )
-             builder.queueName( BUSINESS_RESPONSE_QUEUE );
+             builder.queueName(MiTransportQueues.OUTGOING_BUSINESS_RESPONSES);
 
          ITransportRequest transportRequest = builder.build();
 

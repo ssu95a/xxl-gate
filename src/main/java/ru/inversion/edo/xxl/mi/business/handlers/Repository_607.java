@@ -1,14 +1,11 @@
 package ru.inversion.edo.xxl.mi.business.handlers;
 
-import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Repository;
 import ru.inversion.datacall.IDataCall;
 import ru.inversion.datacall.SQLCallBuilder;
 import ru.inversion.dataset.ParametersByName;
-import ru.inversion.edo.xxl.error.ErrorDiagnostics;
 import ru.inversion.edo.xxl.error.Errors;
 import ru.inversion.edo.xxl.util.Attrs;
-import ru.inversion.edo.xxl.xxi.db.XxiRepositoryExecutor;
 import ru.inversion.tc.TaskContext;
 import ru.inversion.utils.S;
 import ru.inversion.utils.U;
@@ -27,19 +24,17 @@ import java.util.UUID;
  * ВС 607 DOCUMENT_RECEIVED, XXL -> БД.
  * Один вызов MI_0607_Api.process_Document_Received ведёт журнал MI_REQ/MI_0600/MI_0600_F
  * и обрабатывает RSD_BASES через RD_PKG.CreateBase и RD_PKG.Parsing.
- * XXL управляет транзакцией. COMMIT сохраняет журнал и результат обработки.
- * При дубле requestId, технической ошибке или нарушении JDBC-контракта выполняется ROLLBACK.
+ * Вызывающая сторона управляет сессией и транзакцией 607 и связанного 606.
  */
 @Repository
-@RequiredArgsConstructor
 public class Repository_607
 {
    private static final URL DEF_XML = Repository_607.class.getResource("/ru/inversion/edo/xxl/xxi/command/mi_0600/plsql/def.xml");
 
-   private static final String PROCESS_DOCUMENT_RECEIVED = "MI_0607.process_Document_Received";
+   static final String PROCESS_DOCUMENT_RECEIVED = "MI_0607.process_Document_Received";
 
    static final String DUPLICATE_REQUEST = "MI_0607_DUPLICATE_REQUEST";
-   private static final String INVALID_DOC_TYPE = "MI_0607_INVALID_DOC_TYPE";
+   static final String INVALID_DOC_TYPE = "MI_0607_INVALID_DOC_TYPE";
 
    private static final int RET_FAIL               = -1;
    private static final int RET_OK                 = 0;
@@ -48,73 +43,8 @@ public class Repository_607
    private static final int RET_DOC_TYPE_MISMATCH  = 2;
    private static final int RET_PARSING_FAILED     = 3;
 
-   private final XxiRepositoryExecutor db;
-
-
-   /**
-    * Передаёт документ 607 в БД и возвращает идентификаторы обработки.
-    * fileBody содержит уже декодированные байты поля file.
-    */
+   /** Передаёт документ 607 в БД в транзакции вызывающей стороны. */
    public ReceiveResult processDocumentReceived (
-
-      int infId,
-
-      UUID originalRequestUuid,
-      UUID messageUuid,
-      UUID correlationId,
-
-      UUID taskId,
-      String docType,
-      OffsetDateTime docDate,
-
-      String fileName,
-      byte[] fileBody
-   )
-   {
-      validate( originalRequestUuid, messageUuid, taskId, docType, docDate, fileName, fileBody );
-
-      return db.execute (
-
-        PROCESS_DOCUMENT_RECEIVED,
-
-        U.toMap (
-
-            "inf_id",               infId,
-
-            "original_request_uuid",originalRequestUuid,
-            "message_uuid",         messageUuid,
-            "correlation_id",       correlationId,
-
-            "task_id",              taskId,
-            "doc_type",             docType,
-            "doc_date",             docDate,
-
-            "file_name",            fileName,
-            "file_size",            fileBody.length
-        ),
-
-        tc -> callProcessDocumentReceived (
-            tc,
-            infId,
-
-            originalRequestUuid,
-            messageUuid,
-            correlationId,
-
-            taskId,
-            docType,
-            docDate,
-
-            fileName,
-            fileBody
-        )
-      );
-   }
-
-
-   /** Связывает JDBC-параметры 607 и фиксирует новый журнал либо откатывает дубль. */
-   private static ReceiveResult callProcessDocumentReceived (
-
       TaskContext tc,
       int infId,
 
@@ -128,66 +58,33 @@ public class Repository_607
 
       String fileName,
       byte[] fileBody
-   )
-      throws Exception
+   ) throws Exception
    {
       if (!tc.isOracle())
          throw Errors.config("Обработка DOCUMENT_RECEIVED требует Oracle для вызова " + PROCESS_DOCUMENT_RECEIVED,
                Map.of("inf_id", infId, "original_request_uuid", originalRequestUuid));
 
-      try
+      // Для Oracle DATE передаём время в UTC через JDBC Timestamp.
+      Timestamp documentDate = Timestamp.valueOf(docDate.withOffsetSameInstant(ZoneOffset.UTC).toLocalDateTime());
+      try( InputStream body = new ByteArrayInputStream(fileBody) )
       {
-         // При бизнес-отказе пакет откатывает RSD-часть и оставляет журнал MI для COMMIT в XXL.
-         if( tc.getConnection().getAutoCommit() )
-             tc.getConnection().setAutoCommit(false);
+         Attrs attrs = Attrs.create()
+            .put("inf_id", infId)
+            .put("original_request_uuid", originalRequestUuid.toString())
+            .put("message_uuid", messageUuid.toString())
+            .put("correlation_id", correlationId == null ? null : correlationId.toString())
+            .put("task_id", taskId.toString())
+            .put("doc_type", docType)
+            .put("doc_date", documentDate)
+            .put("file_name", fileName)
+            .putSensitive("file_body", body);
 
-         // Для Oracle DATE передаём время в UTC через JDBC Timestamp.
-         Timestamp documentDate = Timestamp.valueOf(docDate.withOffsetSameInstant(ZoneOffset.UTC).toLocalDateTime());
-
-         ReceiveResult result;
-
-         try( InputStream body = new ByteArrayInputStream(fileBody) )
+         ParametersByName args = attrs.toParameters();
+         try( IDataCall call = SQLCallBuilder.NEW(tc).url(DEF_XML).name(PROCESS_DOCUMENT_RECEIVED)
+               .callBackParameters(args).build().execute() )
          {
-            Attrs attrs = Attrs.create()
-                 .put("inf_id", infId)
-                 .put("original_request_uuid", originalRequestUuid.toString() )
-                 .put("message_uuid", messageUuid.toString() )
-                 .put("correlation_id", correlationId == null ? null : correlationId.toString())
-                 .put("task_id",  taskId.toString() )
-                 .put("doc_type", docType )
-                 .put("doc_date", documentDate )
-                 .put("file_name",fileName)
-                 .putSensitive( "file_body", body );
-
-            final ParametersByName args = attrs.toParameters();
-
-            try( IDataCall call = SQLCallBuilder.NEW(tc).url(DEF_XML).name(PROCESS_DOCUMENT_RECEIVED)
-                     .callBackParameters(args)
-                 .build()
-                 .execute()
-            )
-            {
-               result = readResult(call);
-            }
+            return readResult(call);
          }
-
-         if( result.duplicate() )
-             tc.rollback();
-         else
-             tc.commit();
-
-         return result;
-      }
-      catch(Exception failure)
-      {
-         // Технический сбой требует полного отката вызова, включая созданный журнал MI.
-         rollbackWithSuppressed( tc, failure );
-
-         if (failure.getSuppressed().length == 0 && ErrorDiagnostics.hasDatabaseApplicationCode(failure, INVALID_DOC_TYPE))
-            throw Errors.miBusinessPayloadBadFormat("Недопустимый DOCUMENT_RECEIVED.docType", failure,
-                  Map.of("doc_type", docType, "payload_field", "docType", "error_code", INVALID_DOC_TYPE));
-
-         throw failure;
       }
    }
 
@@ -257,8 +154,8 @@ public class Repository_607
    }
 
 
-   /** Проверяет входной JDBC-контракт 607 до открытия сессии БД. */
-   private static void validate (
+   /** Проверяет входной JDBC-контракт 607. */
+   static void validate (
       UUID originalRequestUuid,
       UUID messageUuid,
 
@@ -298,21 +195,6 @@ public class Repository_607
 
       if( fileBody == null || fileBody.length == 0 )
           throw Errors.contract( "DOCUMENT_RECEIVED.file пуст" );
-   }
-
-
-   /** Откатывает транзакцию и сохраняет исходную причину сбоя. */
-   private static void rollbackWithSuppressed(
-           TaskContext tc,
-           Exception failure)
-   {
-      try {
-         tc.rollback();
-      }
-      catch(Exception rollbackFailure)
-      {
-         failure.addSuppressed(rollbackFailure);
-      }
    }
 
 

@@ -10,13 +10,13 @@ import java.sql.Array;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.util.Arrays;
-import java.util.List;
-import java.util.Map;
-import java.util.NoSuchElementException;
+import java.util.*;
 
 @Repository
 public class LicensesCheckRepository {
+
+   private static final String AVAILABLE_LICENSES_SQL =
+         "SELECT lic_Id FROM mi_lic WHERE QTRN.Get_Bank_Name(issc => lic_Id) IS NOT NULL";
 
    private final XxiRepositoryExecutor db;
 
@@ -28,7 +28,7 @@ public class LicensesCheckRepository {
    private List<Integer> readAvailableLicenses( TaskContext tc, List<Integer> licensesList )
    {
       try( PreparedStatement ps = tc.getConnection().prepareStatement(
-           "SELECT lic_Id FROM mi_lic WHERE QTRN.Get_Bank_Name(issc => lic_Id) IS NOT NULL"
+           AVAILABLE_LICENSES_SQL
            /*
            "SELECT coalesce(array_agg(lics.num), ARRAY[]::int4[]) \n" +
            "  FROM unnest(?) AS lics(num)\n" +
@@ -75,13 +75,25 @@ public class LicensesCheckRepository {
       //return List.copyOf( dsNums.getRows() );
    }
 
-   /** */
-   public List<Integer> getAvailableLicenses( List<Integer> licensesList )
+   private static List<Integer> readOracleAvailableLicenses(TaskContext tc) throws SQLException
    {
-      return db.execute(
-              "getAvailableLicenses",
-              Map.of(),
-              tc -> readAvailableLicenses(tc, licensesList)
-      );
+      List<Integer> licenses = new ArrayList<>();
+      try (PreparedStatement statement = tc.getConnection().prepareStatement(AVAILABLE_LICENSES_SQL);
+           ResultSet rows = statement.executeQuery()) {
+         while (rows.next()) {
+            int licenseId = rows.getInt(1);
+            if (!rows.wasNull())
+               licenses.add(licenseId);
+         }
+      }
+      return licenses;
+   }
+
+   /** */
+   public Set<Integer> getAvailableLicenses()
+   {
+      List<Integer> licenses = db.execute("getAvailableLicenses", Map.of(),
+            tc -> tc.isOracle() ? readOracleAvailableLicenses(tc) : readAvailableLicenses(tc, new ArrayList<>()));
+      return new TreeSet<>(licenses);
    }
 }

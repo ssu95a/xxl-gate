@@ -196,7 +196,16 @@ public class XxiAvailabilityService {
 
          String details = state == TECHNICAL_BREAK ? "PUBLIC.XXI_UPGRADE marker found" : "XXI is available";
 
-         return successSnapshot( previous, state, details, checkedAt );
+         XxiDatabaseIdentity identity = previous.lastConnected();
+         try {
+            XxiDatabaseIdentity currentIdentity = XxiDatabaseIdentity.read(connection, checkedAt);
+            if (currentIdentity != null)
+               identity = currentIdentity;
+         } catch (SQLException | RuntimeException failure) {
+            log.debug("XXI identity check failed: {}", failure.getClass().getName());
+         }
+
+         return successSnapshot(previous, state, details, checkedAt, identity);
 
       } catch (SQLException exception) {
          XxiAvailabilityState state = isConnectionFailure(exception) ? CONNECTION_FAILURE : CHECK_FAILURE;
@@ -212,7 +221,8 @@ public class XxiAvailabilityService {
            XxiAvailability previous,
            XxiAvailabilityState state,
            String details,
-           OffsetDateTime checkedAt)
+           OffsetDateTime checkedAt,
+           XxiDatabaseIdentity identity)
    {
       return new XxiAvailability(
               state,
@@ -221,7 +231,8 @@ public class XxiAvailabilityService {
               stateSince(previous, state, checkedAt),
               null,
               null,
-              null
+              null,
+              identity
       );
    }
 
@@ -248,7 +259,8 @@ public class XxiAvailabilityService {
                       ? null
                       : sqlException.getSQLState(),
 
-              failure
+              failure,
+              previous.lastConnected()
       );
    }
 

@@ -6,6 +6,7 @@ import ru.inversion.dataset.SQLDataSet;
 import ru.inversion.dataset.impl.XXIDsDao;
 import ru.inversion.edo.xxl.error.Errors;
 import ru.inversion.edo.xxl.xxi.db.XxiRepositoryExecutor;
+import ru.inversion.tc.TaskContext;
 import ru.inversion.utils.S;
 import ru.inversion.utils.U;
 
@@ -31,26 +32,27 @@ public class InfRepository {
        return db.execute(
              "InfRepository.getInf",
              U.toMap("inf_id", infId),
-             tc -> {
-                String sql = XXIDsDao.getNativeQuery(
-                      tc, PInfSql.class, "PInfSql.byId");
-                if (sql == null || sql.isBlank())
-                   throw new SQLException("MI_INF native SQL is missing");
+             tc -> getInf(tc, infId));
+    }
 
-                try (PreparedStatement ps = tc.getConnection().prepareStatement(sql))
-                {
-                   ps.setInt(1, infId);
-                   try (ResultSet rs = ps.executeQuery())
-                   {
-                      if (!rs.next())
-                         throw Errors.infNotFound(infId);
-                      PInf inf = mapInf(rs);
-                      if (rs.next())
-                         throw new SQLException("MI_INF returned multiple rows: inf_id=" + infId);
-                      return inf;
-                   }
-                }
-             });
+    /** Загружает MI_INF в сессии вызывающей стороны. */
+    public PInf getInf(TaskContext tc, int infId) throws SQLException
+    {
+       String sql = XXIDsDao.getNativeQuery(tc, PInfSql.class, "PInfSql.byId");
+       if (sql == null || sql.isBlank())
+          throw new SQLException("MI_INF native SQL is missing");
+
+       try (PreparedStatement ps = tc.getConnection().prepareStatement(sql)) {
+          ps.setInt(1, infId);
+          try (ResultSet rs = ps.executeQuery()) {
+             if (!rs.next())
+                throw Errors.infNotFound(infId);
+             PInf inf = mapInf(rs);
+             if (rs.next())
+                throw new SQLException("MI_INF returned multiple rows: inf_id=" + infId);
+             return inf;
+          }
+       }
     }
 
     /** Статусы initiator_cd в базе: -1 инициатор, +1 ответчик. */
