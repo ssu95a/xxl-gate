@@ -48,29 +48,7 @@ public class MI_0606_Repository
    {
       return db.execute(CREATE_REQUEST, Map.of("outfile_id", outfileId), tc -> {
          try {
-
-            Long reqId;
-
-            try (
-                  IDataCall call = SQLCallBuilder.NEW(tc)
-                    .url(DEF_XML)
-                    .name(CREATE_REQUEST)
-                    .callBackParameters(Attrs.create().put("outfile_id", outfileId).toParameters())
-                 .build()
-                 .execute()
-            )
-            {
-               Integer retCode = call.getReturnValue();
-               String  retInfo = call.get("ret_info");
-
-               if( retCode == null || (retCode != RET_OK && retCode != RET_EXISTS) )
-                  throw Errors.xxiCallFailed( CREATE_REQUEST, 0L, retCode == null ? -1 : retCode,
-                        retCode == null ? "out parameter '_return' is null" : retInfo );
-
-               reqId = call.get("req_id");
-               if (reqId == null || reqId <= 0)
-                  throw Errors.xxiCallFailed( CREATE_REQUEST, 0L, -1, "out parameter 'req_id' must be positive");
-            }
+            long reqId = createRequest(tc, outfileId);
             tc.commit();
             return reqId;
          } catch (Exception failure) {
@@ -84,11 +62,43 @@ public class MI_0606_Repository
       });
    }
 
+   /** Регистрирует 606 в транзакции вызывающей стороны. */
+   long createRequest(TaskContext tc, long outfileId) throws Exception
+   {
+      try (IDataCall call = SQLCallBuilder.NEW(tc)
+            .url(DEF_XML)
+            .name(CREATE_REQUEST)
+            .callBackParameters(Attrs.create().put("outfile_id", outfileId).toParameters())
+            .build()
+            .execute())
+      {
+         Integer retCode = call.getReturnValue();
+         String retInfo = call.get("ret_info");
+
+         if (retCode == null || (retCode != RET_OK && retCode != RET_EXISTS))
+            throw Errors.xxiCallFailed(CREATE_REQUEST, 0L, retCode == null ? -1 : retCode,
+                  retCode == null ? "out parameter '_return' is null" : retInfo);
+
+         Long reqId = call.get("req_id");
+         if (reqId == null || reqId <= 0)
+            throw Errors.xxiCallFailed(CREATE_REQUEST, 0L, -1, "out parameter 'req_id' must be positive");
+         return reqId;
+      }
+   }
+
    /** Собирает JSON SEND_DOCUMENT с docKey и содержимым файла в Base64. */
    public PayloadDto prepareSendDocument(long reqId)
    {
-      SendDocumentData data = loadSendDocument(reqId);
+      return buildPayload(reqId, loadSendDocument(reqId));
+   }
 
+   PayloadDto prepareSendDocument(TaskContext tc, long reqId) throws Exception
+   {
+      return buildPayload(reqId, loadSendDocument(tc, reqId));
+   }
+
+   private PayloadDto buildPayload(long reqId, SendDocumentData data)
+   {
       try
       {
          byte[] payload =

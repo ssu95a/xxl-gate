@@ -8,7 +8,9 @@ import ru.inversion.edo.xxl.xxi.repo.InfRepository;
 import ru.inversion.edo.xxl.xxi.repo.PInf;
 import ru.inversion.edo.xxl.xxi.repo.PReq;
 import ru.inversion.edo.xxl.xxi.repo.ReqRepository;
+import ru.inversion.tc.TaskContext;
 
+import java.sql.SQLException;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
@@ -46,6 +48,21 @@ public class XxiCommandContextFactory {
    public XxiCommandContext createForRegisteredRequest(XXLRequest directCommand, long reqId)
    {
       PReq req = reqRepository.getRequest(reqId);
+      XXLRequest sendCommand = registeredCommand(directCommand, reqId, req);
+      return new XxiCommandContext(sendCommand, req, infRepository.getInf(req.getInfId()));
+   }
+
+   /** Читает зарегистрированный запрос и MI_INF в сессии вызывающей стороны. */
+   public XxiCommandContext createForRegisteredRequest(TaskContext tc, XXLRequest directCommand, long reqId)
+      throws SQLException
+   {
+      PReq req = reqRepository.getRequest(tc, reqId);
+      XXLRequest sendCommand = registeredCommand(directCommand, reqId, req);
+      return new XxiCommandContext(sendCommand, req, infRepository.getInf(tc, req.getInfId()));
+   }
+
+   private XXLRequest registeredCommand(XXLRequest directCommand, long reqId, PReq req)
+   {
       XXLRequest sendCommand = XXLRequest.builder()
             .version(directCommand.getVersion())
             .action(directCommand.getAction())
@@ -58,8 +75,7 @@ public class XxiCommandContextFactory {
             .correlationId(req.getCorrelationId())
             .build();
       verifyRequestIdentity(sendCommand, req);
-
-      return new XxiCommandContext(sendCommand, req, infRepository.getInf(req.getInfId()));
+      return sendCommand;
    }
 
    /** Проверка толи пришло из XXI что в БД лежит.

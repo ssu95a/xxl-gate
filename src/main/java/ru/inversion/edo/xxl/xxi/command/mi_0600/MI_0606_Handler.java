@@ -15,6 +15,7 @@ import ru.inversion.edo.xxl.xxi.command.XxiDirectCommandHandler;
 import ru.inversion.edo.xxl.xxi.protocol.XXLRequest;
 import ru.inversion.edo.xxl.xxi.protocol.XXLResponse;
 import ru.inversion.edo.xxl.xxi.repo.ReqRepository;
+import ru.inversion.tc.TaskContext;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -85,10 +86,8 @@ public class MI_0606_Handler extends XxiCommandHandler implements XxiDirectComma
       return sendDocument(outfileId, request);
    }
 
-   /**
-    * Запускает 606 после COMMIT обработки 607 по OUTFILE_ID сохранённого файла.
-    */
-   public XXLResponse sendDocument(long outfileId, UUID callUuid)
+   /** Регистрирует, захватывает и готовит 606 в транзакции 607. */
+   public PreparedDocument prepareDocument(TaskContext tc, long outfileId, UUID callUuid) throws Exception
    {
       XXLRequest command = XXLRequest.builder()
          .action(SEND_DOCUMENT.action())
@@ -97,7 +96,26 @@ public class MI_0606_Handler extends XxiCommandHandler implements XxiDirectComma
          .callUuid(callUuid)
       .build();
 
-      return sendDocument(outfileId, command);
+      validateOutfileId(outfileId, command);
+      long reqId = repository.createRequest(tc, outfileId);
+      XxiCommandContext context = contextFactory.createForRegisteredRequest(tc, command, reqId);
+
+      if (context.status() != XxiCommandStatus.STATUS_NEW)
+         return new PreparedDocument(context, null);
+
+      if (!reqRepository.tryTakeFirst606(tc, reqId, getClass().getSimpleName(), context.callUuid()))
+         return new PreparedDocument(contextFactory.createForRegisteredRequest(tc, command, reqId), null);
+
+      return new PreparedDocument(context, prepareEnvelope(context, repository.prepareSendDocument(tc, reqId)));
+   }
+
+   /** Публикует готовый 606 после COMMIT и фиксирует статус в той же сессии. */
+   public XXLResponse sendPreparedDocument(TaskContext tc, PreparedDocument prepared)
+   {
+      if (prepared.envelope() == null)
+         return alreadyRegistered(prepared.context());
+
+      return withSentStatus(sendTaken(tc, prepared.context(), prepared.envelope()));
    }
 
    /**
@@ -106,11 +124,7 @@ public class MI_0606_Handler extends XxiCommandHandler implements XxiDirectComma
     */
    private XXLResponse sendDocument( long outfileId, XXLRequest request)
    {
-      if( outfileId <= 0 )
-         throw Errors.contract("send_document requires a positive integer outfile_id",
-               Map.of("inf_id", INF_ID, "call_uuid", request.getCallUuid())
-         );
-
+      validateOutfileId(outfileId, request);
       long reqId = repository.createRequest(outfileId);
 
       try {
@@ -123,14 +137,7 @@ public class MI_0606_Handler extends XxiCommandHandler implements XxiDirectComma
          if (!reqRepository.tryTakeFirst606(reqId, getClass().getSimpleName(), context.callUuid()))
             return alreadyRegistered(contextFactory.createForRegisteredRequest(request, reqId));
 
-         XXLResponse result = sendTaken(context);
-         return XXLResponse.success()
-               .action(result.getAction())
-               .resultCode(result.getResultCode())
-               .resultInfo(result.getResultInfo())
-               .parameters(result.getParameters())
-               .parameter("status_cd", XxiCommandStatus.STATUS_SENT.value())
-               .build();
+         return withSentStatus(sendTaken(context));
       }
       catch (XXLException failure)
       {
@@ -156,6 +163,24 @@ public class MI_0606_Handler extends XxiCommandHandler implements XxiDirectComma
       }
    }
 
+   private static void validateOutfileId(long outfileId, XXLRequest request)
+   {
+      if (outfileId <= 0)
+         throw Errors.contract("send_document requires a positive integer outfile_id",
+               Map.of("inf_id", INF_ID, "call_uuid", request.getCallUuid()));
+   }
+
+   private static XXLResponse withSentStatus(XXLResponse result)
+   {
+      return XXLResponse.success()
+            .action(result.getAction())
+            .resultCode(result.getResultCode())
+            .resultInfo(result.getResultInfo())
+            .parameters(result.getParameters())
+            .parameter("status_cd", XxiCommandStatus.STATUS_SENT.value())
+            .build();
+   }
+
    /** Возвращает данные зарегистрированного запроса без новой публикации. */
    private static XXLResponse alreadyRegistered(XxiCommandContext context) {
       return XXLResponse.success()
@@ -170,8 +195,11 @@ public class MI_0606_Handler extends XxiCommandHandler implements XxiDirectComma
    @Override
    protected XxlMiEnvelope prepareEnvelope(XxiCommandContext context)
    {
-      PayloadDto payload = repository.prepareSendDocument(context.reqId());
+      return prepareEnvelope(context, repository.prepareSendDocument(context.reqId()));
+   }
 
+   private static XxlMiEnvelope prepareEnvelope(XxiCommandContext context, PayloadDto payload)
+   {
       return XxlMiEnvelope.xxiRequest(context)
               .source (b -> b.module("mi_0606"))
               .payload(b -> b
@@ -180,5 +208,8 @@ public class MI_0606_Handler extends XxiCommandHandler implements XxiDirectComma
                       .dataSize(payload.dataSize()))
               .build();
    }
+
+   /** Контекст 606 и готовый конверт. Пустой конверт означает, что повторная отправка не нужна. */
+   public record PreparedDocument(XxiCommandContext context, XxlMiEnvelope envelope) {}
 
 }

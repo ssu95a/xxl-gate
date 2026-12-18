@@ -63,7 +63,13 @@ public class ReqRepository {
       return db.execute(
             "ReqRepository.getRequest",
             U.toMap("req_id", reqId),
-            tc -> readRequest(tc, "PReqSql.byId", reqId, false));
+            tc -> getRequest(tc, reqId));
+   }
+
+   /** Читает MI_REQ, включая изменения текущей транзакции. */
+   public PReq getRequest(TaskContext tc, long reqId) throws SQLException
+   {
+      return readRequest(tc, "PReqSql.byId", reqId, false);
    }
 
    /** */
@@ -169,16 +175,20 @@ public class ReqRepository {
                       "req_id", reqId,
                       "call_uuid", callUuid
               ),
-              tc -> {
-                 try {
-                    executeXXICall(tc, callName, reqId, callUuid, customizer);
-                    tc.commit();
-                 } catch (Exception failure) {
-                    rollbackWithSuppressed(tc, failure);
-                    throw failure;
-                 }
-              }
+              tc -> executeXXICallAndCommit(tc, callName, reqId, callUuid, customizer)
       );
+   }
+
+   private static void executeXXICallAndCommit(TaskContext tc, String callName, long reqId,
+                                               UUID callUuid, Consumer<IDataCall> customizer) throws Exception
+   {
+      try {
+         executeXXICall(tc, callName, reqId, callUuid, customizer);
+         tc.commit();
+      } catch (Exception failure) {
+         rollbackWithSuppressed(tc, failure);
+         throw failure;
+      }
    }
 
    private static void executeXXICall(TaskContext tc, String callName, long reqId,
@@ -214,54 +224,53 @@ public class ReqRepository {
    public boolean tryTakeFirst606(long reqId, String handlerInfo, UUID callUuid) {
 
       return db.execute("ReqRepository.tryTakeFirst606", Map.of("req_id", reqId, "call_uuid", callUuid), tc -> {
-
          try {
+            if (tc.getConnection().getAutoCommit())
+               tc.getConnection().setAutoCommit(false);
 
-            var connection = tc.getConnection();
-
-            if( connection.getAutoCommit() )
-                connection.setAutoCommit(false);
-
-            boolean requestFound;
-
-            try( PreparedStatement lock = connection.prepareStatement(LOCK_REQUEST) )
-            {
-               lock.setLong( 1, reqId);
-               lock.setInt ( 2, 606 );
-               try( ResultSet row = lock.executeQuery() ) {
-                  requestFound = row.next();
-               }
-            }
-
-            if( !requestFound )
-               throw Errors.requestNotFound(reqId);
-
-            // И take_For_Proc, и reset устанавливают NOTE. Чтение происходит после получения блокировки, поэтому
-            // конкурирующая заявка или сброс оператора не могут быть ошибочно приняты за первую попытку.
-            boolean eligible;
-            try( PreparedStatement check = connection.prepareStatement(FIRST_606_ATTEMPT) )
-            {
-               check.setLong(1, reqId);
-               try( ResultSet row = check.executeQuery()) {
-                    eligible = row.next();
-               }
-            }
-
-            if (!eligible) {
+            boolean taken = tryTakeFirst606(tc, reqId, handlerInfo, callUuid);
+            if (taken)
+               tc.commit();
+            else
                tc.rollback();
-               return false;
-            }
-
-            executeXXICall(tc, "take_For_Proc", reqId, callUuid, processingInfo(handlerInfo));
-
-            tc.commit();
-
-            return true;
+            return taken;
          } catch (Exception failure) {
             rollbackWithSuppressed(tc, failure);
             throw failure;
          }
       });
+   }
+
+   /** Захватывает первую попытку отправки 606 в транзакции вызывающей стороны. */
+   public boolean tryTakeFirst606(TaskContext tc, long reqId, String handlerInfo, UUID callUuid) throws Exception
+   {
+      var connection = tc.getConnection();
+      try (PreparedStatement lock = connection.prepareStatement(LOCK_REQUEST)) {
+         lock.setLong(1, reqId);
+         lock.setInt(2, 606);
+         try (ResultSet row = lock.executeQuery()) {
+            if (!row.next())
+               throw Errors.requestNotFound(reqId);
+         }
+      }
+
+      // NOTE фиксирует take_For_Proc или reset. Проверка под блокировкой отличает первую попытку.
+      try (PreparedStatement check = connection.prepareStatement(FIRST_606_ATTEMPT)) {
+         check.setLong(1, reqId);
+         try (ResultSet row = check.executeQuery()) {
+            if (!row.next())
+               return false;
+         }
+      }
+
+      executeXXICall(tc, "take_For_Proc", reqId, callUuid, processingInfo(handlerInfo));
+      return true;
+   }
+
+   /** Фиксирует итог публикации в уже открытой сессии после основной транзакции. */
+   public void recordPublicationStatus(TaskContext tc, long reqId, UUID callUuid, boolean sent) throws Exception
+   {
+      executeXXICallAndCommit(tc, sent ? "to_Sent" : "to_Error", reqId, callUuid, null);
    }
 
    private static Consumer<IDataCall> processingInfo(String handlerInfo) {

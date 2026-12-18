@@ -25,7 +25,9 @@ import ru.inversion.edo.xxl.mi.business.MiBusinessRequestHandler;
 import ru.inversion.edo.xxl.mi.business.MiBusinessResult;
 import ru.inversion.edo.xxl.util.Attrs;
 import ru.inversion.edo.xxl.xxi.command.mi_0600.MI_0606_Handler;
+import ru.inversion.edo.xxl.xxi.db.XxiRepositoryExecutor;
 import ru.inversion.edo.xxl.xxi.protocol.XXLResponse;
+import ru.inversion.tc.TaskContext;
 import ru.inversion.utils.S;
 import ru.inversion.utils.U;
 
@@ -45,7 +47,7 @@ import java.util.UUID;
 
 /**
  * ВС 607 DOCUMENT_RECEIVED, MI -> XXL -> БД.
- * Разбирает входной JSON, передаёт документ в Oracle. После COMMIT запускает 606 при наличии OUTFILE_ID.
+ * Обрабатывает 607 и готовит 606 в одной транзакции. Публикует 606 после COMMIT.
  */
 @Component
 @RequiredArgsConstructor
@@ -63,6 +65,7 @@ public class Handler_607 implements MiBusinessRequestHandler
                .readerFor(DocumentReceived.class);
 
    private final Repository_607 repository;
+   private final XxiRepositoryExecutor db;
 
    private final MI_0606_Handler outgoing606;
 
@@ -118,23 +121,7 @@ public class Handler_607 implements MiBusinessRequestHandler
 
       validate( payload, request );
 
-      // Один вызов БД ведёт журнал MI_REQ/MI_0600/MI_0600_F и запускает обработку RSD_BASES через RD_PKG.
-      Repository_607.ReceiveResult result =
-        repository.processDocumentReceived (
-
-            infId,
-
-            request.requestId(),
-            request.messageId(),
-            request.correlationId(),
-
-            payload.taskId(),
-            payload.docType(),
-            payload.docDate(),
-
-            payload.fileName(),
-            payload.file()
-        );
+      Repository_607.ReceiveResult result = processDocumentReceived(request, infId, payload);
 
 
       // Штатные отказы завершают обработку без повтора доставки.
@@ -158,9 +145,6 @@ public class Handler_607 implements MiBusinessRequestHandler
          );
       }
 
-      if( result.outfileId() != null )
-          sendOutgoing606( infId, result.reqId(), result.outfileId() );
-
       return MiBusinessResult.success (
          request.requestId(),
          MiBusinessResult.CODE_SUCCESS,
@@ -178,30 +162,88 @@ public class Handler_607 implements MiBusinessRequestHandler
       );
    }
 
-   /** Передаёт OUTFILE_ID в 606 после COMMIT 607. Сбой отправки фиксирует отдельно. */
-   private void sendOutgoing606(int infId, long incomingReqId, long outfileId)
+   private Repository_607.ReceiveResult processDocumentReceived(MiBusinessRequest request, int infId,
+                                                                  DocumentReceived payload)
    {
-      UUID callUuid = UUID.randomUUID();
+      Repository_607.validate(request.requestId(), request.messageId(), payload.taskId(),
+            payload.docType(), payload.docDate(), payload.fileName(), payload.file());
 
+      var diagnostics = Attrs.create(request.dump())
+            .put("task_id", payload.taskId())
+            .put("doc_type", payload.docType())
+            .put("doc_date", payload.docDate())
+            .put("file_name", payload.fileName())
+            .put("file_size", payload.file().length);
+
+      return db.execute(Repository_607.PROCESS_DOCUMENT_RECEIVED, diagnostics.toMap(), tc -> {
+         Repository_607.ReceiveResult result;
+         MI_0606_Handler.PreparedDocument prepared = null;
+         try {
+            if (tc.getConnection().getAutoCommit())
+               tc.getConnection().setAutoCommit(false);
+
+            result = repository.processDocumentReceived(tc, infId, request.requestId(), request.messageId(),
+                  request.correlationId(), payload.taskId(), payload.docType(), payload.docDate(),
+                  payload.fileName(), payload.file());
+
+            if (result.duplicate()) {
+               tc.rollback();
+               return result;
+            }
+
+            if (result.success() && result.outfileId() != null)
+               prepared = outgoing606.prepareDocument(tc, result.outfileId(), UUID.randomUUID());
+
+            tc.commit();
+         } catch (Exception failure) {
+            try {
+               tc.rollback();
+            } catch (Exception rollbackFailure) {
+               failure.addSuppressed(rollbackFailure);
+            }
+
+            String invalidDocType = Repository_607.INVALID_DOC_TYPE;
+            if (failure.getSuppressed().length == 0 && ErrorDiagnostics.hasDatabaseApplicationCode(failure, invalidDocType))
+               throw Errors.miBusinessPayloadBadFormat("Недопустимый DOCUMENT_RECEIVED.docType", failure,
+                     Map.of("doc_type", payload.docType(), "payload_field", "docType", "error_code", invalidDocType));
+            throw failure;
+         }
+
+         if (prepared != null)
+            sendOutgoing606(tc, infId, result, prepared);
+         return result;
+      });
+   }
+
+   /** Публикует подготовленный 606. Итог записывается после отправки в текущей сессии. */
+   private void sendOutgoing606(TaskContext tc, int infId, Repository_607.ReceiveResult result,
+                                MI_0606_Handler.PreparedDocument prepared)
+   {
       try {
-
-         XXLResponse response = outgoing606.sendDocument(outfileId, callUuid);
+         XXLResponse response = outgoing606.sendPreparedDocument(tc, prepared);
 
          log.info (
             "Результат отправки 606: incoming_inf_id={}, incoming_req_id={}, outfile_id={}, req_id={}, result_code={}",
-            infId, incomingReqId, outfileId, response.getParameters().get("req_id"), response.getResultCode()
+            infId, result.reqId(), result.outfileId(), response.getParameters().get("req_id"), response.getResultCode()
          );
       }
       catch( RuntimeException failure )
       {
          Map<String, Object> context = new LinkedHashMap<>();
-         if( failure instanceof XXLException exception)
-             context.putAll( exception.getAttributes() );
+         if (failure instanceof XXLException exception) {
+            context.putAll(exception.getAttributes());
+            if (Errors.ResultCode.MI_PUBLISH_FAILED.equals(exception.getResultCode())
+                  || Errors.ResultCode.MI_PUBLISHED_STATUS_UPDATE_FAILED.equals(exception.getResultCode())) {
+               context.put("delivery_outcome", "UNKNOWN");
+               context.put("retry_safe", "0");
+            }
+         }
 
          context.put( "incoming_inf_id", infId );
-         context.put( "incoming_req_id", incomingReqId );
-         context.put( "outfile_id",      outfileId );
-         context.put( "call_uuid",       callUuid );
+         context.put( "incoming_req_id", result.reqId() );
+         context.put( "outfile_id",      result.outfileId() );
+         context.put( "req_id",          prepared.context().reqId() );
+         context.put( "call_uuid",       prepared.context().callUuid() );
 
          XXLExceptionLogger.log( log, failure, "Ошибка отправки 606 после фиксации DOCUMENT_RECEIVED", context );
       }
