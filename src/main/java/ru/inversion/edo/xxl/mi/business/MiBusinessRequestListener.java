@@ -9,6 +9,7 @@ import ru.inversion.mi.transport.async.exception.MiTransportTerminalException;
 import ru.inversion.mi.transport.async.listener.MITransportListener;
 import ru.inversion.edo.xxl.error.Errors;
 import ru.inversion.edo.xxl.mi.response.MiAsyncResponse;
+import ru.inversion.edo.xxl.transport.MiTransportQueues;
 import ru.inversion.edo.xxl.util.log.XxlLog;
 
 import java.util.Map;
@@ -33,7 +34,7 @@ public class MiBusinessRequestListener
 {
    private final MiBusinessRequestDispatcher dispatcher;
 
-   @MITransportListener(queue = "${mi-edo.requests:mi-edo.requests}")
+   @MITransportListener(queue = MiTransportQueues.INCOMING_REQUESTS)
    public void handleRequest( ReceivedMessage message )
    {
       try( XxlLog.Scope ignored = XxlLog.module( XxlLog.Module.BUSINESS ) )
