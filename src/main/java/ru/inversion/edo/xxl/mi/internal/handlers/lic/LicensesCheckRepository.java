@@ -10,10 +10,7 @@ import java.sql.Array;
 import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
-import java.util.Arrays;
-import java.util.List;
-import java.util.Map;
-import java.util.NoSuchElementException;
+import java.util.*;
 
 @Repository
 public class LicensesCheckRepository {
@@ -76,12 +73,8 @@ public class LicensesCheckRepository {
    }
 
    /** */
-   public List<Integer> getAvailableLicenses( List<Integer> licensesList )
+   public Set<Integer> getAvailableLicenses()
    {
-      return db.execute(
-              "getAvailableLicenses",
-              Map.of(),
-              tc -> readAvailableLicenses(tc, licensesList)
-      );
-   }
-}
+      List<Integer> licenses = db.execute( "getAvailableLicenses", Map.of(), tc -> readAvailableLicenses(tc, new ArrayList<>()) );
+      return new TreeSet<>(licenses);
+   }}

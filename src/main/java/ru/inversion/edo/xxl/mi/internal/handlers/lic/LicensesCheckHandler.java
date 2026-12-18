@@ -19,7 +19,7 @@ public class LicensesCheckHandler implements InternalRequestHandler {
 
    /** */
    final private static Set<Integer> LICENCES_LIST =
-      Set.of(463,464,398,465,453,332,356,478,522,451,415,78,140,53,60,229,336,357,438,419,461,462,318,337,527,553);
+      Set.of(463,464,398,465,453,332,356,478,522,451,415,78,140,53,60,229,336,357,438,419,461,462,318,337,527,553,523);
 
    final private LicensesCheckRepository repo;
 
@@ -32,7 +32,7 @@ public class LicensesCheckHandler implements InternalRequestHandler {
    /** */
    private InternalResult getAvailableLicenses( )
    {
-      final Set<Integer> availableLicenses = LICENCES_LIST; // repo.getAvailableLicenses(LICENCES_LIST);
+      final Set<Integer> availableLicenses = repo.getAvailableLicenses( );
       return InternalResult.ok( U.toMap("licensesList", availableLicenses ) );
    }
 
