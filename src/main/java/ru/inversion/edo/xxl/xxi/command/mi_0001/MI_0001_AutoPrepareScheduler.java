@@ -16,7 +16,7 @@ public class MI_0001_AutoPrepareScheduler
    private final MI_0001_Repository repository;
 
    @Scheduled(
-      cron = "${xxl.mi-0001.auto-prepare.cron:0 30 2 * * *}"
+      cron = "${xxl.mi-0001.auto-prepare.cron:-}"
    )
    public void run()
    {
