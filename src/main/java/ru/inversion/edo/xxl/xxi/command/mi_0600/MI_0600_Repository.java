@@ -78,7 +78,11 @@ public class MI_0600_Repository
             tc -> {
              try( PreparedStatement ps =
                      tc.getConnection().
-                        prepareStatement("SELECT m.bzip_data, f.czip_file_name, m.external_uuid item_uuid FROM mi_0600 m INNER JOIN mi_0600_f f ON m.itm_id = f.itm_id WHERE m.req_id = ?")
+                        prepareStatement("""
+                            SELECT m.bzip_data, m.czip_name, m.external_uuid AS item_uuid
+                              FROM xxi.mi_0600 m
+                             WHERE m.req_id = ?
+                            """)
              )
                {
                   ps.setLong(1, reqId);
