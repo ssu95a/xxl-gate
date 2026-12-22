@@ -14,7 +14,10 @@ import ru.inversion.edo.xxl.xxi.repo.ReqRepository;
 import ru.inversion.mi.transport.sync.MiTransport;
 import ru.inversion.mi.transport.sync.contract.ScheduleChangeNotification;
 
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Set;
+import java.util.function.Consumer;
 
 /**
  * ВС 601/603/611, БД -> XXL -> MI.
@@ -30,6 +33,7 @@ public class MI_0600_Handler extends XxiCommandHandler implements XxiDirectComma
    private static final String RESULT_SCHEDULE_CHANGE_NOTIFIED = "SCHEDULE_CHANGE_NOTIFIED";
 
    private final MI_0600_Repository repository;
+
    private final MiTransport transport;
 
 
@@ -54,11 +58,15 @@ public class MI_0600_Handler extends XxiCommandHandler implements XxiDirectComma
    @Override
    protected XxlMiEnvelope prepareEnvelope(XxiCommandContext context)
    {
-      PayloadDto payload = repository.preparePayload(context.reqId());
+      final Map<String,Object> headers = new HashMap<>();
+      final PayloadDto payload = repository.preparePayload( context.reqId(), headers );
 
-      return XxlMiEnvelope.xxiRequest(context)
-              .source (b ->b.module("mi_0600") )
-              .payload(b -> b.contentType(payload.mediaType()).data(payload.data()).dataSize(payload.dataSize())).build();
+      return
+        XxlMiEnvelope.xxiRequest(context)
+        .source (b ->b.module("mi_0600") )
+        .payload(b ->b.contentType(payload.mediaType()).data(payload.data()).dataSize(payload.dataSize()))
+        .headers(h ->h.putAll(headers) )
+      .build();
    }
 
    /** Регистрирует прямую команду 601 schedule_change_notification. */

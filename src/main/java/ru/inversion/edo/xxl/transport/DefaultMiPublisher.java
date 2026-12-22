@@ -47,7 +47,8 @@ public class DefaultMiPublisher implements MiPublisher {
                 .createdAt    ( e.createdAt().toString() )
                 .sourceSystem ( e.source().name() )
                 .sourceVersion( e.version() )
-                .mimeType     ( MediaType.parseMediaType( e.payload().contentType() ) );
+                .mimeType     ( MediaType.parseMediaType( e.payload().contentType() ) )
+                .headers      ( e.headers().asMap() );
 
          if( e.payload().data() instanceof Path )
              builder.payload( (Path)e.payload().data() );
