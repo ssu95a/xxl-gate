@@ -6,8 +6,12 @@ include:
       - templates/docker.yml
       - templates/stand.yml
       - templates/deploy-app.yml
+  - component: $CI_SERVER_FQDN/AndreyShchapov/cicd-catalog/docker.build@main
+  - component: $CI_SERVER_FQDN/AndreyShchapov/cicd-catalog/docker.scan@main
 
 stages:
+  - build
+  - scan
   - package
   - deploy
 variables:
