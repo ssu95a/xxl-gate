@@ -93,7 +93,10 @@ public final class Errors
    // XXI -> xxl: Inf (вид сведений) с Id не найден в XXI mi_inf.
    public static XXLException infNotFound( int infId )
    {
-      return error( Namespace.XXI_REQUEST, ResultCode.INF_NOT_FOUND, "Inf not found in XXI: inf_id=" + infId, null, LogPolicy.WARN_NO_STACK, U.toMap( "inf_id", infId ));
+      String message = "Не найдена запись в реестре видов сведений (таблица mi_inf, INF_ID=" + infId + "). "
+            + "Выполните скрипт fill из комплекта поставки для заполнения реестра.";
+      return error(Namespace.XXI_REQUEST, ResultCode.INF_NOT_FOUND, message, null,
+            LogPolicy.WARN_NO_STACK, U.toMap("inf_id", infId));
    }
 
 
