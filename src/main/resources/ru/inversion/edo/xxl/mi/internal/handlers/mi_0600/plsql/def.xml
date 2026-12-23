@@ -21,9 +21,10 @@
             <parameter name="begin_time" mode="OUT" sqlType="TIME" javaType="java.time.LocalTime"/>
             <parameter name="end_time" mode="OUT" sqlType="TIME" javaType="java.time.LocalTime"/>
             <parameter name="schedule_json" mode="OUT" sqlType="VARCHAR" javaType="String"/>
+            <parameter name="resolved_date" mode="OUT" sqlType="DATE" javaType="java.time.LocalDate"/>
             <parameter name="_return" mode="OUT" sqlType="INTEGER" javaType="int"/>
             <parameter name="ret_info" mode="OUT" sqlType="VARCHAR" javaType="String"/>
-            <parameter name="resolved_date" mode="OUT" sqlType="DATE" javaType="java.time.LocalDate"/>
+            <parameter name="on_date" mode="IN" sqlType="DATE" javaType="java.time.LocalDate"/>
         </parameters>
     </expression>
 </sql_expr_list>

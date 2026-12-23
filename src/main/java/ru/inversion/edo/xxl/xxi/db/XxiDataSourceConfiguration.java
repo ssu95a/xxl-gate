@@ -14,11 +14,16 @@ import ru.inversion.utils.security.PasswordAuthenticationCleaner;
 
 import javax.sql.DataSource;
 import java.net.PasswordAuthentication;
+import java.util.Objects;
+import java.util.regex.Pattern;
 
 @Configuration(proxyBeanMethods = false)
 @EnableConfigurationProperties(DataSourceProperties.class)
 public class XxiDataSourceConfiguration
 {
+   private static final String PG_CALL_MODE = "escapeSyntaxCallMode=callIfNoReturn";
+   private static final Pattern PG_CALL_MODE_PARAMETER = Pattern.compile("(^|&)escapeSyntaxCallMode(?:=[^&]*)?(?=&|$)");
+
    /** Штатный Hikari-пул  */
    @Bean(name = "xxiHikariDataSource", destroyMethod = "close")
    @ConfigurationProperties("spring.datasource.hikari")
@@ -45,7 +50,7 @@ public class XxiDataSourceConfiguration
       {
          DriverManagerDataSource dataSource = new DriverManagerDataSource();
 
-         dataSource.setUrl( properties.determineUrl() );
+         dataSource.setUrl( withPostgresCallMode(properties.determineUrl()) );
          dataSource.setDriverClassName( properties.determineDriverClassName() );
          dataSource.setUsername( authentication.getUserName() );
          dataSource.setPassword( String.valueOf(authentication.getPassword()) );
@@ -72,6 +77,30 @@ public class XxiDataSourceConfiguration
            DataSourceProperties properties
    )
    {
-      return new XxiDataSource( delegate, authDataSource, properties.determineUrl() );
+      String poolUrl = delegate.getJdbcUrl();
+      String effectiveUrl = withPostgresCallMode(poolUrl);
+      if (!Objects.equals(poolUrl, effectiveUrl))
+         delegate.setJdbcUrl(effectiveUrl);
+
+      return new XxiDataSource( delegate, authDataSource, withPostgresCallMode(properties.determineUrl()) );
+   }
+
+   /** JDBC-вызовы процедур PG через {call ...} должны превращаться в CALL. */
+   private static String withPostgresCallMode(String url)
+   {
+      if (url == null || !url.startsWith("jdbc:postgresql:"))
+         return url;
+
+      int queryStart = url.indexOf('?');
+      if (queryStart < 0)
+         return url + "?" + PG_CALL_MODE;
+
+      String query = url.substring(queryStart + 1);
+      var existing = PG_CALL_MODE_PARAMETER.matcher(query);
+      if (existing.find())
+         return url.substring(0, queryStart + 1) + existing.replaceAll("$1" + PG_CALL_MODE);
+
+      String separator = query.isEmpty() || query.endsWith("&") ? "" : "&";
+      return url + separator + PG_CALL_MODE;
    }
 }
