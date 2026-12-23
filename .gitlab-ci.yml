@@ -6,8 +6,39 @@ include:
       - templates/docker.yml
       - templates/stand.yml
       - templates/deploy-app.yml
+  - component: $CI_SERVER_FQDN/AndreyShchapov/cicd-catalog/docker.build@main
+  - component: $CI_SERVER_FQDN/AndreyShchapov/cicd-catalog/docker.scan@main
 
+stages:
+  - build
+  - scan
+  - package
+  - deploy
 variables:
   DEPLOY_SERVICES: xxl
   XXL_IMAGE_TAG: develop
   XXL_PORT: "8081"
+
+package-xxl:
+  stage: package
+  image: eclipse-temurin:25-jdk-jammy
+  rules:
+    - if: '$CI_COMMIT_BRANCH == "main"'
+  variables:
+    MAVEN_OPTS: "-Dmaven.repo.local=$CI_PROJECT_DIR/.m2/repository"
+  cache:
+    key: xxl-maven
+    paths:
+      - .m2/repository/
+  before_script:
+    - chmod +x mvnw
+  script:
+    - ./mvnw -B -ntp -U -s .mvn/settings.xml -DskipTests clean package assembly:single
+    - mv target/XXL-Gate-*-dist.tar.gz XXL-Gate-dist.tar.gz
+    - test -s XXL-Gate-dist.tar.gz
+    - tar -tzf XXL-Gate-dist.tar.gz
+  artifacts:
+    name: XXL-Gate-dist
+    paths:
+      - XXL-Gate-dist.tar.gz
+    expire_in: 30 days
