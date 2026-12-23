@@ -16,8 +16,11 @@ import java.util.TreeSet;
 @Repository
 public class LicensesCheckRepository {
 
-   private static final String AVAILABLE_LICENSES_SQL =
+   private static final String AVAILABLE_LICENSES_SQL_ORA =
          "SELECT lic_Id FROM mi_lic WHERE QTRN.Get_Bank_Name(issc => lic_Id) IS NOT NULL";
+
+   private static final String AVAILABLE_LICENSES_SQL_PG =
+           "SELECT lic_Id FROM mi_lic WHERE QTRN.Get_Bank_Name(issc => lic_Id::int4) IS NOT NULL";
 
    private final XxiRepositoryExecutor db;
 
@@ -28,7 +31,7 @@ public class LicensesCheckRepository {
    private static List<Integer> readAvailableLicenses(TaskContext tc) throws SQLException
    {
       List<Integer> licenses = new ArrayList<>();
-      try (PreparedStatement statement = tc.getConnection().prepareStatement(AVAILABLE_LICENSES_SQL);
+      try (PreparedStatement statement = tc.getConnection().prepareStatement( tc.isOracle() ? AVAILABLE_LICENSES_SQL_ORA : AVAILABLE_LICENSES_SQL_PG );
            ResultSet rows = statement.executeQuery()) {
          while (rows.next()) {
             int licenseId = rows.getInt(1);
