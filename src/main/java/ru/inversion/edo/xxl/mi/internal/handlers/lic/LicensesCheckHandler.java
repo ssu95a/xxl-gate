@@ -1,6 +1,7 @@
 package ru.inversion.edo.xxl.mi.internal.handlers.lic;
 
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 import ru.inversion.edo.xxl.mi.internal.InternalRequest;
 import ru.inversion.edo.xxl.mi.internal.InternalRequestHandler;
@@ -13,6 +14,7 @@ import java.util.Set;
 /** */
 @Component
 @RequiredArgsConstructor
+@Slf4j
 public class LicensesCheckHandler implements InternalRequestHandler {
 
    final private LicensesCheckRepository repo;
@@ -24,9 +26,11 @@ public class LicensesCheckHandler implements InternalRequestHandler {
    }
 
    /** */
-   private InternalResult getAvailableLicenses( )
+   private InternalResult getAvailableLicenses(InternalRequest request)
    {
       final Set<Integer> availableLicenses = repo.getAvailableLicenses( );
+      log.info("MI INTERNAL LICENSES_LIST response: messageId={}, licensesList={}",
+            request.messageId(), availableLicenses);
       return InternalResult.ok( U.toMap("licensesList", availableLicenses ) );
    }
 
@@ -42,7 +46,7 @@ public class LicensesCheckHandler implements InternalRequestHandler {
       String queryType = request.queryType();
       String normalizedType = queryType == null ? "" : queryType.trim().toUpperCase(Locale.ROOT);
       return switch (normalizedType) {
-         case "LICENSES_LIST" -> getAvailableLicenses();
+         case "LICENSES_LIST" -> getAvailableLicenses(request);
          case "LICENSE_CHECK" -> checkLicense(request);
          default -> null;
       };
