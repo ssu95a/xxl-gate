@@ -96,13 +96,13 @@ public class XxiRequestValidator {
       if( request == null )
           throw Errors.contract("XXLRequest is null");
 
-      throwOnEmptyText( request.getVersion(), "version", request );
+      //throwOnEmptyText( request.getVersion(), "version", request );
 
       if(!VERSION_1_0.equals( request.getVersion() ) )
           throw Errors.contract( "Unsupported XXLRequest version: " + request.getVersion(), params(request, "field", "version", "value", request.getVersion()) );
 
       throwOnEmptyText( request.getAction(),    "action",    request );
-      throwOnNullValue( request.getCallUuid(),  "call_uuid", request );
+      //-throwOnNullValue( request.getCallUuid(),  "call_uuid", request );
       throwOnEmptyText( request.getTimestamp(), "timestamp", request );
    }
 
