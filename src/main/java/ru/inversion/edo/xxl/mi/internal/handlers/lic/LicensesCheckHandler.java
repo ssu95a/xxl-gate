@@ -2,13 +2,19 @@ package ru.inversion.edo.xxl.mi.internal.handlers.lic;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Component;
 import ru.inversion.edo.xxl.mi.internal.InternalRequest;
 import ru.inversion.edo.xxl.mi.internal.InternalRequestHandler;
 import ru.inversion.edo.xxl.mi.internal.InternalResult;
+import ru.inversion.utils.Pair;
+import ru.inversion.utils.Triplet;
 import ru.inversion.utils.U;
+import ru.inversion.utils.converter.TypeConverter;
 
+import java.sql.SQLException;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 
 /** */
@@ -18,6 +24,7 @@ import java.util.Set;
 public class LicensesCheckHandler implements InternalRequestHandler {
 
    final private LicensesCheckRepository repo;
+   final private LicensesDataHandler dataHandler;
 
    /** */
    @Override
@@ -29,15 +36,31 @@ public class LicensesCheckHandler implements InternalRequestHandler {
    private InternalResult getAvailableLicenses(InternalRequest request)
    {
       final Set<Integer> availableLicenses = repo.getAvailableLicenses( );
-      log.info("MI INTERNAL LICENSES_LIST response: messageId={}, licensesList={}",
-            request.messageId(), availableLicenses);
+      log.info("MI INTERNAL LICENSES_LIST response: messageId={}, licensesList={}", request.messageId(), availableLicenses );
       return InternalResult.ok( U.toMap("licensesList", availableLicenses ) );
    }
 
    /** */
    private InternalResult checkLicense( InternalRequest request )
    {
-      return InternalResult.error( "QUERY_NOT_IMPL", "Query 'LICENSE_CHECK' is not impl yet");
+      if( request.params() == null || request.params().isEmpty() || request.params().get("LICENSE_ID") == null  )
+          return InternalResult.error( "BAD_REQUEST_FORMAT", "Во входящем запросе отсутствует Id нужной лицензии. Нет параметра 'LICENSE_ID' или равен NULL");
+
+      final Integer licId = TypeConverter.convert( request.params().get("LICENSE_ID"), Integer.class );
+
+      final Set<Integer> availableLicenses = dataHandler.availableLicenses();
+
+      if( availableLicenses.contains(licId) )
+          return InternalResult.ok(U.toMap("LICENSE_ID", licId) );
+
+      final Triplet<Boolean,String,String> t = repo.checkLic(licId);
+
+      if( t.first ) {
+         availableLicenses.add(licId);
+         return InternalResult.ok( U.toMap("LICENSE_ID", licId ) );
+      }
+      else
+         return InternalResult.error( t.second, t.third, U.toMap(" LICENSE_ID", licId ) );
    }
 
    /** */

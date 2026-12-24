@@ -33,20 +33,25 @@ public class Repository_202 extends AbstractMiBusinessRepository {
    @Override
    protected void configureTransaction(TaskContext tc)
    {
-      if (tc.isAutoCommit())
-         tc.setAutoCommit(false);
+      if( tc.isAutoCommit() )
+          tc.setAutoCommit(false);
    }
 
    @Override
-   protected Object bindInput(Object value)
+   protected Object bindInput( Object value )
    {
-      if (value instanceof OffsetDateTime requestTime) {
+      if( value instanceof OffsetDateTime requestTime )
+      {
          int offsetSeconds = requestTime.getOffset().getTotalSeconds();
+
          // Смещения со секундами и за пределами обычных часовых поясов передаём в UTC.
-         if (offsetSeconds % 60 != 0 || offsetSeconds < -12 * 3600 || offsetSeconds > 14 * 3600)
-            requestTime = requestTime.withOffsetSameInstant(ZoneOffset.UTC);
+         if( offsetSeconds % 60 != 0 || offsetSeconds < -12 * 3600 || offsetSeconds > 14 * 3600 )
+             requestTime = requestTime.withOffsetSameInstant(ZoneOffset.UTC);
+
          return ORACLE_REQUEST_TIME.format(requestTime);
+
       }
+
       return value instanceof UUID uuid ? uuid.toString() : value;
    }
 

@@ -35,4 +35,50 @@
         </parameters>
     </expression>
 
+<!--
+    CREATE PROCEDURE apply_item_result(
+      IN  p_request_uuid    uuid,
+      IN  p_message_uuid    uuid,
+      IN  p_item_uuid       uuid,
+      IN  p_response_kind   integer,
+      IN  p_response_code   varchar,
+      IN  p_response_info   varchar,
+      IN  p_response_details text,
+      IN  p_response_time   timestamptz,
+      IN  p_payload_text    text,
+      OUT p_ret_code        integer,
+      OUT p_ret_info        varchar
+   )
+-->
+
+    <expression name="apply_Item_Result" lang="PL/pgSQL">
+        <script><![CDATA[{ call
+            MI_0600_Api.apply_Item_Result(
+                :request_uuid::uuid,
+                :message_uuid::uuid,
+                :item_uuid::uuid,
+                :response_kind::int4,
+                :response_code::varchar,
+                :response_info::varchar,
+                :response_details::text,
+                :response_time::timestamptz,
+                :payload_text::text,
+                :_return,
+                :ret_info
+            )}
+        ]]></script>
+        <parameters>
+            <parameter name="request_uuid"     mode="IN"  sqlType="VARCHAR"/>
+            <parameter name="message_uuid"     mode="IN"  sqlType="VARCHAR"/>
+            <parameter name="item_uuid"        mode="IN"  sqlType="VARCHAR"/>
+            <parameter name="response_kind"    mode="IN"  sqlType="INTEGER"/>
+            <parameter name="response_code"    mode="IN"  sqlType="VARCHAR"/>
+            <parameter name="response_info"    mode="IN"  sqlType="VARCHAR"/>
+            <parameter name="response_details" mode="IN"  sqlType="CLOB"/>
+            <parameter name="response_time"    mode="IN"  sqlType="VARCHAR"/>
+            <parameter name="payload_text"     mode="IN"  sqlType="CLOB"/>
+            <parameter name="_return"         mode="OUT" sqlType="INTEGER"/>
+            <parameter name="ret_info"        mode="OUT" sqlType="VARCHAR"/>
+        </parameters>
+    </expression>
 </sql_expr_list>

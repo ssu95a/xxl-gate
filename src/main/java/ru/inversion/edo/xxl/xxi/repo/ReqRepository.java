@@ -363,7 +363,7 @@ public class ReqRepository {
               tc -> {
                  List<Integer> rows =
                      new SQLDataSet<>(tc, Integer.class)
-                        .sql("select inf_id from xxi.mi_req where external_uuid='" + externalUuid + "'" ).rowMapper( (rs, rowNum) -> rs.getInt("inf_id"))
+                        .sql("select inf_id from xxi.mi_req where external_uuid=?" ).set(0,externalUuid).rowMapper( (rs, rowNum) -> rs.getInt("inf_id"))
                            .queryAllRows()
                      .execute()
                         .getRows();

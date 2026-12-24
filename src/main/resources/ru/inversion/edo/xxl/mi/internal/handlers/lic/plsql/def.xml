@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<sql_expr_list>
+    <expression name="MI_License_Api.check_Lic" lang="JDBC">
+        <script><![CDATA[{call MI_License_Api.check_Lic(:lic_id,:_return,:result_info)}]]></script>
+        <parameters>
+            <parameter name="_return" mode="OUT" sqlType="INTEGER" javaType="int"/>
+            <parameter name="result_info" mode="OUT" sqlType="VARCHAR" javaType="String"/>
+        </parameters>
+    </expression>
+</sql_expr_list>
