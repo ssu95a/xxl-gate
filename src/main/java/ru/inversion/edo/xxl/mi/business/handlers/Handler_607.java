@@ -128,20 +128,24 @@ public class Handler_607 implements MiBusinessRequestHandler
       if( !result.success() )
       {
          String location = U.nvl(ErrorDiagnostics.reportedLocation(result.retInfo()), "MI_0607_Api.process_Document_Received");
+         Attrs context = Attrs.of("error_layer", ErrorDiagnostics.oracleLayer(result.retInfo(), location))
+               .put("error_location", location).put("operation", "MI_0607_Api.process_Document_Received")
+               .put("inf_id", infId).put("req_id", result.reqId()).put("itm_id", result.itmId())
+               .put("task_id", payload.taskId()).put("doc_type", payload.docType()).put("file_name", payload.fileName())
+               .put("base_id", result.baseId()).put("file_type", result.fileType())
+               .put("parse_result", result.parseResult()).put("ret_code", result.retCode());
+         if (result.itmId() != null && result.itmId() > 0)
+            context.put("entity_type", "MI_ITEM").put("entity_id", result.itmId());
+         else if (result.reqId() != null && result.reqId() > 0)
+            context.put("entity_type", "MI_REQUEST").put("entity_id", result.reqId());
+         else if (request.requestId() != null)
+            context.put("entity_type", "MI_MESSAGE").put("entity_id", request.requestId());
 
          return MiBusinessResult.error(
            request.requestId(),
            result.duplicate() ? Repository_607.DUPLICATE_REQUEST : Errors.ResultCode.XXI_CALL_FAILED,
            result.retInfo(),
-           U.toMap (
-            "error_layer", ErrorDiagnostics.oracleLayer(result.retInfo(), location),
-            "error_location", location,
-            "operation", "MI_0607_Api.process_Document_Received",
-            "inf_id", infId,
-            "req_id", result.reqId(), "itm_id", result.itmId(), "task_id", payload.taskId(),
-            "doc_type", payload.docType(), "file_name", payload.fileName(), "base_id", result.baseId(), "file_type", result.fileType(),
-            "parse_result", result.parseResult(), "ret_code", result.retCode()
-           )
+           context.toMap()
          );
       }
 
@@ -244,6 +248,8 @@ public class Handler_607 implements MiBusinessRequestHandler
          context.put( "outfile_id",      result.outfileId() );
          context.put( "req_id",          prepared.context().reqId() );
          context.put( "call_uuid",       prepared.context().callUuid() );
+         context.putIfAbsent("entity_type", "RSD_OUTFILE");
+         context.putIfAbsent("entity_id", result.outfileId());
 
          XXLExceptionLogger.log( log, failure, "Ошибка отправки 606 после фиксации DOCUMENT_RECEIVED", context );
       }

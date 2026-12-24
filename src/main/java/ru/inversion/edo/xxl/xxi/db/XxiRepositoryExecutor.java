@@ -57,9 +57,10 @@ public class XxiRepositoryExecutor {
          {
             long elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedAt);
 
-            RuntimeException normalized = normalize(operation, parameters, exception);
-            log.warn("XXI DB failed: elapsedMs={}, diagnostics={}", elapsedMs,
-                  ErrorDiagnostics.describe(normalized, context.toMap()));
+            XXLException normalized = normalize(operation, parameters, exception);
+            log.warn("XXI DB failed: elapsedMs={}, context={}, resultCode={}, message={}", elapsedMs,
+                  ErrorDiagnostics.context(context.merge(normalized.getAttributes()).toMap()),
+                  normalized.getResultCode(), normalized.getMessage());
             throw normalized;
          }
       }
@@ -104,7 +105,7 @@ public class XxiRepositoryExecutor {
 
 
    /** */
-   private RuntimeException normalize( String operation, Map<String, Object> parameters, Throwable failure )
+   private XXLException normalize( String operation, Map<String, Object> parameters, Throwable failure )
    {
       /* Бизнес-ошибки и уже классифицированные payload/config  ошибки не перекрашиваем. */
       if( !availabilityService.isConnectionFailure(failure))

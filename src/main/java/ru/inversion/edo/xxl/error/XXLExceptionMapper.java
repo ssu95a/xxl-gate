@@ -8,10 +8,9 @@ import org.springframework.stereotype.Component;
 import ru.inversion.edo.xxl.xxi.protocol.XXLResponse;
 import ru.inversion.utils.U;
 
-import java.util.Collections;
-import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Objects;
 
 @Slf4j
 @Component
@@ -42,97 +41,39 @@ public class XXLExceptionMapper {
    {
       XXLException exception = normalize( throwable );
 
-      XXLExceptionLogger.log(log, exception, "XXL failure", context);
-
-      Throwable root = causeEx(exception);
-      Map<String, Object> diagnostics = ErrorDiagnostics.describe(exception, context);
+      var diagnostics = ErrorDiagnostics.describe(exception, context);
+      XXLExceptionLogger.log(log, exception, "XXL failure", diagnostics);
+      Throwable root = diagnostics.rootCause();
 
       Map<String, Object> parameters = new LinkedHashMap<>();
-      parameters.put   ( "namespace", exception.getNamespace().name());
-      parameters.putAll( exception.getAttributes() );
-      parameters.putAll(ErrorDiagnostics.context(diagnostics));
+      parameters.put("namespace", exception.getNamespace().name());
+      parameters.putAll(exception.getAttributes());
+      parameters.putAll(diagnostics.fields());
       String resultInfo = ErrorDiagnostics.limit(exception.getMessage(), 300);
 
       return XXLResponse.fail()
-        .resultCode(exception.getResultCode())
-        .resultInfo(resultInfo)
-        .details(java.util.Objects.equals(resultInfo, exception.getMessage()) ? null : exception.getMessage())
-        .causeCode (ErrorDiagnostics.limit(causeCode(exception, root), 100))
-        .causeInfo (ErrorDiagnostics.limit(causeInfo(exception, root), 2000))
-        .causeDetails(causeDetails(exception, root, diagnostics))
-        .parameters(parameters)
-      .build();
+            .resultCode(exception.getResultCode())
+            .resultInfo(resultInfo)
+            .details(Objects.equals(resultInfo, exception.getMessage()) ? null : exception.getMessage())
+            .causeCode(root == null ? null : ErrorDiagnostics.limit(root.getClass().getSimpleName(), 100))
+            .causeInfo(root == null ? null : ErrorDiagnostics.limit(root.getMessage(), 2000))
+            .causeDetails(causeDetails(diagnostics))
+            .diagnosticParameters(parameters)
+            .build();
    }
 
-
-   /** */
-   private String causeCode( XXLException exception, Throwable root ) {
-      if( exception.getCause() == null )
-          return null;
-      return root == null ? null : root.getClass().getSimpleName();
-   }
-
-
-   /** */
-   private String causeInfo( XXLException exception, Throwable root ) {
-      if( exception.getCause() == null )
-          return null;
-
-      return root == null ? null : root.getMessage();
-   }
-
-
-   /** */
-   private String causeDetails(XXLException exception, Throwable root, Map<String, Object> diagnostics)
+   private String causeDetails(ErrorDiagnostics.Report diagnostics)
    {
-      if( exception.getCause() == null )
-          return null;
-
-      return toJsonSafe (
-         U.toMap (
-            "root_cause_class",   root == null ? null : root.getClass().getName(),
-            "root_cause_message", root == null ? null : ErrorDiagnostics.limit(root.getMessage(), 4000),
-            "cause_chain",        diagnostics.get("cause_chain")
-         )
-      );
-   }
-
-
-   /** */
-   private Throwable causeEx(Throwable throwable )
-   {
-      if( throwable == null )
-          return null;
-
-      Throwable current = throwable;
-      var seen = Collections.newSetFromMap(new IdentityHashMap<Throwable, Boolean>());
-
-      while (current.getCause() != null && seen.add(current.getCause())) {
-         current = current.getCause();
-      }
-
-      return current;
-   }
-
-
-   /** */
-   private String shortCause(Throwable throwable) {
-
-      Throwable root = causeEx(throwable);
-
-      if (root == null) {
+      Throwable root = diagnostics.rootCause();
+      if (root == null)
          return null;
-      }
 
-      String message = root.getMessage();
-
-      if( message == null || message.isBlank() )
-         return root.getClass().getSimpleName();
-
-
-      return root.getClass().getSimpleName() + ": " + message;
+      return toJsonSafe(U.toMap(
+            "root_cause_class", root.getClass().getName(),
+            "root_cause_message", ErrorDiagnostics.limit(root.getMessage(), 4000),
+            "cause_chain", diagnostics.causeChain()
+      ));
    }
-
 
    /** */
    private String toJsonSafe( Map<String, Object> value )

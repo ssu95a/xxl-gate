@@ -26,7 +26,7 @@ public final class XXLExceptionLogger
       log.error(
               "{}: diagnostics={}, failureClass={}, message={}",
               message,
-              ErrorDiagnostics.describe(failure, context),
+              ErrorDiagnostics.describe(failure, context).logFields(),
               failure.getClass().getName(),
               failure.getMessage(),
               failure
@@ -36,7 +36,12 @@ public final class XXLExceptionLogger
 
    public static void log( Logger log, XXLException exception, String message, Map<String, Object> context )
    {
-      Map<String, Object> diagnostics = ErrorDiagnostics.describe(exception, context);
+      log(log, exception, message, ErrorDiagnostics.describe(exception, context));
+   }
+
+   public static void log(Logger log, XXLException exception, String message, ErrorDiagnostics.Report report)
+   {
+      Map<String, Object> diagnostics = report.logFields();
       if( exception.getLogPolicy() == Errors.LogPolicy.WARN_NO_STACK )
       {
          log.warn(

@@ -96,19 +96,21 @@ public final class Errors
       String message = "Не найдена запись в реестре видов сведений (таблица mi_inf, INF_ID=" + infId + "). "
             + "Выполните скрипт fill из комплекта поставки для заполнения реестра.";
       return error(Namespace.XXI_REQUEST, ResultCode.INF_NOT_FOUND, message, null,
-            LogPolicy.WARN_NO_STACK, U.toMap("inf_id", infId));
+            LogPolicy.WARN_NO_STACK, U.toMap("inf_id", infId, "entity_type", "MI_INF", "entity_id", infId));
    }
 
 
    // XXI -> xxl: Запрос с Id не найден в XXI mi_req.
    public static XXLException requestNotFound( long reqId )
    {
-      return error( Namespace.XXI_REQUEST, ResultCode.REQUEST_NOT_FOUND, "Request not found in XXI: req_id=" + reqId, null, LogPolicy.WARN_NO_STACK, U.toMap( "req_id", reqId ));
+      return error(Namespace.XXI_REQUEST, ResultCode.REQUEST_NOT_FOUND, "Request not found in XXI: req_id=" + reqId,
+            null, LogPolicy.WARN_NO_STACK, U.toMap("req_id", reqId, "entity_type", "MI_REQUEST", "entity_id", reqId));
    }
    // XXI -> xxl: Запрос с внешним UUID не найден в XXI mi_req./
    public static XXLException requestNotFound( UUID externalUuid )
    {
-      return error( Namespace.XXI_REQUEST, ResultCode.REQUEST_NOT_FOUND, "Request not found in XXI: external_uuid=" + externalUuid, null, LogPolicy.WARN_NO_STACK, U.toMap( "external_uuid", externalUuid ) );
+      return error(Namespace.XXI_REQUEST, ResultCode.REQUEST_NOT_FOUND, "Request not found in XXI: external_uuid=" + externalUuid,
+            null, LogPolicy.WARN_NO_STACK, U.toMap("external_uuid", externalUuid, "entity_type", "MI_REQUEST", "entity_id", externalUuid));
    }
 
 
@@ -118,7 +120,7 @@ public final class Errors
       return error( Namespace.XXI_REQUEST, ResultCode.REQUEST_MISMATCH,
               "Request attributes do not match XXI objects: req_id=" + reqId,
               null,
-              LogPolicy.WARN_NO_STACK, Attrs.merge( attributes, U.toMap("req_id", reqId) )
+              LogPolicy.WARN_NO_STACK, Attrs.merge(attributes, U.toMap("req_id", reqId, "entity_type", "MI_REQUEST", "entity_id", reqId))
       );
    }
 
@@ -137,7 +139,7 @@ public final class Errors
               "No payload items found for request: req_id=" + reqId,
               null,
               LogPolicy.WARN_NO_STACK,
-              Attrs.merge( attributes, U.toMap("req_id", reqId) )
+              Attrs.merge(attributes, U.toMap("req_id", reqId, "entity_type", "MI_REQUEST", "entity_id", reqId))
       );
    }
 

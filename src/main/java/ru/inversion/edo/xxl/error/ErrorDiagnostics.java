@@ -10,6 +10,7 @@ import java.util.IdentityHashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.regex.Pattern;
 
 public final class ErrorDiagnostics
@@ -49,94 +50,89 @@ public final class ErrorDiagnostics
             result.put(key, value instanceof String text ? limit(text, 2000) : value);
       }
 
-      if (result.get("entity_id") == null)
-      {
-         identify(result, "DOCUMENT", "doc_key");
-         identify(result, "RSD_OUTFILE", "outfile_id");
-         identify(result, "MI_ITEM", "item_external_uuid");
-         identify(result, "MI_RESPONSE", "rsp_id");
-         identify(result, "MI_ITEM", "itm_id");
-         identify(result, "MI_REQUEST", "req_id", "external_uuid", "original_request_uuid", "original_request_id");
-         identify(result, "MI_MESSAGE", "request_id", "message_id", "message_uuid", "business_message_id");
-         identify(result, "DOCUMENT_FILE", "file_name");
-         identify(result, "TASK", "task_id");
-      }
       return result;
    }
 
-   private static void identify(Map<String, Object> fields, String type, String... ids)
-   {
-      if (fields.containsKey("entity_id"))
-         return;
-
-      for (String id : ids)
-      {
-         Object value = fields.get(id);
-         if (value == null || value instanceof Number number && number.longValue() <= 0)
-            continue;
-
-         fields.put("entity_type", type);
-         fields.put("entity_id", value);
-         return;
-      }
-   }
-
-   public static Map<String, Object> describe(Throwable failure, Map<String, Object> attributes)
+   /** Один снимок причин и полей ошибки для лога и ответа. */
+   public static Report describe(Throwable failure, Map<String, Object> attributes)
    {
       Map<String, Object> source = new LinkedHashMap<>(attributes);
       if (failure instanceof XXLException exception)
          source.putAll(exception.getAttributes());
 
       Map<String, Object> fields = context(source);
-      List<Cause> causes = causes(failure);
-      List<Cause> primary = causes.stream()
-            .takeWhile(cause -> "reported".equals(cause.relation()) || "cause".equals(cause.relation())).toList();
-      String[] oracleLocations = primary.stream()
-            .flatMap(c -> ORACLE_FRAME.matcher(c.message() == null ? "" : c.message()).results())
-            .map(frame -> frame.group(1) + ":" + frame.group(2)).distinct().toArray(String[]::new);
-
-      for (Cause cause : primary)
-      {
-         if (cause.vendorCode() != null)
-            fields.putIfAbsent("vendor_code", cause.vendorCode());
-         if (cause.sqlState() != null)
-            fields.putIfAbsent("sql_state", cause.sqlState());
-      }
-
-      boolean oracle = oracleLocations.length > 0 || primary.stream().anyMatch(c -> c.vendorCode() != null
-            && (isOracle(c.message()) || c.location() != null && c.location().startsWith("oracle.jdbc.")));
-      boolean postgres = primary.stream().anyMatch(c -> c.type().startsWith("org.postgresql."));
+      Trace trace = trace(failure);
       if (failure != null)
-      {
-         String location = primary.stream().map(Cause::message).map(ErrorDiagnostics::reportedLocation)
-               .filter(java.util.Objects::nonNull).findFirst().orElse(null);
-         if (location == null && oracleLocations.length > 0)
-            location = oracleLocations[0];
-         if (location == null && fields.get("call_name") instanceof String callName)
-            location = callName;
-         if (location == null)
-         {
-            for (Cause cause : primary)
-               if (cause.location() != null) location = cause.location();
-         }
-         if (location != null)
-            fields.putIfAbsent("error_location", location);
+         addOrigin(fields, failure, trace);
+      return new Report(Collections.unmodifiableMap(fields), List.copyOf(trace.causes()), trace.rootCause());
+   }
 
-         String origin = postgres ? "POSTGRESQL" : layer(failure);
-         if (!postgres && (oracle || failure instanceof XXLException exception
-               && exception.getNamespace().layer() == XXLException.Layer.XXI))
-         {
-            origin = primary.stream().map(Cause::message).map(ErrorDiagnostics::reportedLayer)
-                  .filter(java.util.Objects::nonNull).findFirst().orElse(oracleLayer(null, location));
-         }
-         fields.putIfAbsent("error_layer", origin);
+   private static void addOrigin(Map<String, Object> fields, Throwable failure, Trace trace)
+   {
+      Cause sql = databaseCause(trace.originCauses());
+      if (sql != null)
+      {
+         fields.put("vendor_code", sql.vendorCode());
+         if (sql.sqlState() != null)
+            fields.put("sql_state", sql.sqlState());
+         else
+            fields.remove("sql_state");
       }
 
-      if (oracleLocations.length > 0)
+      List<String> oracleLocations = trace.originCauses().stream()
+            .map(Cause::message).filter(Objects::nonNull)
+            .flatMap(message -> ORACLE_FRAME.matcher(message).results())
+            .map(frame -> frame.group(1) + ":" + frame.group(2)).distinct().toList();
+      if (!oracleLocations.isEmpty())
          fields.put("oracle_locations", limit(String.join(", ", oracleLocations), 2000));
-      if (!causes.isEmpty())
-         fields.put("cause_chain", causes);
-      return fields;
+
+      String location = trace.originCauses().stream().map(Cause::message).map(ErrorDiagnostics::reportedLocation)
+            .filter(Objects::nonNull).findFirst().orElse(null);
+      if (location == null && !oracleLocations.isEmpty())
+         location = oracleLocations.getFirst();
+      if (location == null && fields.get("call_name") instanceof String callName)
+         location = callName;
+      if (location == null)
+         location = trace.javaLocation();
+      if (location != null)
+         fields.putIfAbsent("error_location", location);
+
+      boolean oracle = !oracleLocations.isEmpty() || sql != null && (isOracle(sql.message())
+            || sql.location() != null && sql.location().startsWith("oracle.jdbc."));
+      boolean xxi = failure instanceof XXLException exception && exception.getNamespace().layer() == XXLException.Layer.XXI;
+      String origin = layer(failure);
+      if (sql != null || oracle || xxi)
+      {
+         String reported = trace.originCauses().stream().map(Cause::message).map(ErrorDiagnostics::reportedLayer)
+               .filter(Objects::nonNull).findFirst().orElse(null);
+         if (reported != null)
+            origin = reported;
+         else if (sql != null && isPostgres(sql))
+            origin = "POSTGRESQL";
+         else if (oracle || xxi)
+            origin = oracleLayer(null, fields.get("error_location") instanceof String actualLocation ? actualLocation : null);
+      }
+      fields.putIfAbsent("error_layer", origin);
+   }
+
+   private static Cause databaseCause(List<Cause> causes)
+   {
+      Cause fallback = null;
+      for (Cause cause : causes)
+      {
+         if (cause.vendorCode() == null)
+            continue;
+         if (cause.vendorCode() != 0 || isPostgres(cause))
+            return cause;
+         if (fallback == null || fallback.sqlState() == null)
+            fallback = cause;
+      }
+      return fallback;
+   }
+
+   private static boolean isPostgres(Cause cause)
+   {
+      return cause.type().startsWith("org.postgresql.");
    }
 
    public static String reportedLocation(String message)
@@ -147,6 +143,7 @@ public final class ErrorDiagnostics
       return matcher.find() ? matcher.group(1) : null;
    }
 
+   /** Бизнес-классификация проверяет основную цепочку, включая SQL-ошибку драйвера. */
    public static boolean hasDatabaseApplicationCode(Throwable failure, String applicationCode)
    {
       String prefix = "ORA-20002: " + applicationCode + ":";
@@ -200,17 +197,20 @@ public final class ErrorDiagnostics
       };
    }
 
-   private static List<Cause> causes(Throwable failure)
+   private static Trace trace(Throwable failure)
    {
       if (failure == null)
-         return List.of();
+         return new Trace(List.of(), List.of(), null, null);
 
       var seen = Collections.newSetFromMap(new IdentityHashMap<Throwable, Boolean>());
       var pending = new ArrayDeque<RelatedFailure>();
-      var result = new ArrayList<Cause>();
-      pending.push(new RelatedFailure("reported", failure));
+      var causes = new ArrayList<Cause>();
+      var originCauses = new ArrayList<Cause>();
+      Throwable rootCause = null;
+      String javaLocation = null;
+      pending.push(new RelatedFailure("reported", failure, Path.MAIN));
 
-      while (!pending.isEmpty() && result.size() < MAX_CAUSES)
+      while (!pending.isEmpty() && causes.size() < MAX_CAUSES)
       {
          RelatedFailure related = pending.pop();
          Throwable current = related.failure();
@@ -219,18 +219,34 @@ public final class ErrorDiagnostics
 
          SQLException sql = current instanceof SQLException exception ? exception : null;
          StackTraceElement[] stack = current.getStackTrace();
-         result.add(new Cause(related.relation(), current.getClass().getName(),
+         var cause = new Cause(related.relation(), current.getClass().getName(),
                limit(current.getMessage(), 4000), stack.length == 0 ? null : stack[0].toString(),
-               sql == null ? null : sql.getSQLState(), sql == null ? null : sql.getErrorCode()));
+               sql == null ? null : sql.getSQLState(), sql == null ? null : sql.getErrorCode());
+         causes.add(cause);
+         if (related.path() != Path.SUPPRESSED)
+            originCauses.add(cause);
+         if (related.path() == Path.MAIN)
+         {
+            if (current != failure)
+               rootCause = current;
+            if (cause.location() != null)
+               javaLocation = cause.location();
+         }
 
          for (Throwable suppressed : current.getSuppressed())
-            pending.push(new RelatedFailure("suppressed", suppressed));
+            pending.push(new RelatedFailure("suppressed", suppressed, Path.SUPPRESSED));
          if (sql != null && sql.getNextException() != null)
-            pending.push(new RelatedFailure("next_sql_exception", sql.getNextException()));
+            pending.push(new RelatedFailure("next_sql_exception", sql.getNextException(),
+                  related.path() == Path.SUPPRESSED ? Path.SUPPRESSED : Path.JDBC));
          if (current.getCause() != null)
-            pending.push(new RelatedFailure("cause", current.getCause()));
+            pending.push(new RelatedFailure("cause", current.getCause(), related.path()));
       }
-      return result;
+      // Ограничиваем размер cause_chain, сохраняя исходную причину в cause_info.
+      if (!pending.isEmpty() && pending.peek().path() == Path.MAIN)
+         for (Throwable deeper = pending.peek().failure(); deeper != null && seen.add(deeper); deeper = deeper.getCause())
+            rootCause = deeper;
+
+      return new Trace(causes, originCauses, rootCause, javaLocation);
    }
 
    public static String limit(String value, int characters)
@@ -240,7 +256,23 @@ public final class ErrorDiagnostics
       return value.substring(0, value.offsetByCodePoints(0, characters - 1)) + "…";
    }
 
-   private record RelatedFailure(String relation, Throwable failure) {}
+   private enum Path { MAIN, JDBC, SUPPRESSED }
+
+   private record RelatedFailure(String relation, Throwable failure, Path path) {}
+
+   private record Trace(List<Cause> causes, List<Cause> originCauses, Throwable rootCause, String javaLocation) {}
+
+   public record Report(Map<String, Object> fields, List<Cause> causeChain, Throwable rootCause)
+   {
+      public Map<String, Object> logFields()
+      {
+         if (causeChain.isEmpty())
+            return fields;
+         Map<String, Object> result = new LinkedHashMap<>(fields);
+         result.put("cause_chain", causeChain);
+         return result;
+      }
+   }
 
    public record Cause(String relation, String type, String message, String location, String sqlState, Integer vendorCode) {}
 }

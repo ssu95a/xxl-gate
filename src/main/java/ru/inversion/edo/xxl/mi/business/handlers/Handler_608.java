@@ -85,6 +85,7 @@ public class Handler_608 implements MiBusinessRequestHandler
             info = Repository_608.OPERATION + " завершился с кодом " + result.code();
          return MiBusinessResult.error(request.requestId(), Errors.ResultCode.XXI_CALL_FAILED, info,
                resultContext.put("operation", Repository_608.OPERATION)
+                     .put("entity_type", "DOCUMENT").put("entity_id", docKey)
                      .put("error_location", location).put("error_layer", ErrorDiagnostics.oracleLayer(result.info(), location))
                      .putIfNotNull("ret_code", result.code()).putIfNotNull("req_id", result.reqId())
                      .putIfNotNull("itm_id", result.itmId()).toMap());
