@@ -4,7 +4,6 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 import ru.inversion.mi.transport.async.ReceivedMessage;
-import ru.inversion.edo.xxl.error.ErrorDiagnostics;
 import ru.inversion.edo.xxl.error.Errors;
 import ru.inversion.edo.xxl.error.XXLException;
 import ru.inversion.edo.xxl.error.XXLExceptionLogger;
@@ -102,15 +101,14 @@ public class MiAsyncResponseDispatcher {
    {
       XXLException exception = normalize(failure);
 
-      var diagnostics = ErrorDiagnostics.describe(exception, context);
-      XXLExceptionLogger.log(log, exception, "MI async response failure", diagnostics);
+      XXLExceptionLogger.log(log, exception, "MI async response failure", context);
 
       Map<String, Object> parameters = new LinkedHashMap<>(context);
 
       parameters.put( "namespace", exception.getNamespace().name() );
 
-      parameters.putAll(exception.getAttributes());
-      parameters.putAll(diagnostics.fields());
+      if( exception.getAttributes() != null )
+          parameters.putAll( exception.getAttributes() );
 
       if( shouldRetry(exception) )
           return ProcessResult.retryable( exception.getResultCode(), exception.getMessage(), parameters );

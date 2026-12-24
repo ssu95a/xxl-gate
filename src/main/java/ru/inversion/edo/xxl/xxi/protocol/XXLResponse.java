@@ -30,9 +30,6 @@ public final class XXLResponse {
     public static final String VERSION = "1.1";
     public static final String DEFAULT_ACTION = "send";
 
-    private static final int PARAMETER_NAME_LIMIT = 100;
-    private static final int PARAMETER_VALUE_LIMIT = 2000;
-
     private static final ObjectMapper PARAMETERS_MAPPER = JsonMapper.builder()
             .addModule(new JavaTimeModule())
             .disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS)
@@ -68,40 +65,26 @@ public final class XXLResponse {
         this.causeInfo = blankToNull(builder.causeInfo);
         this.causeDetails = blankToNull(builder.causeDetails);
 
-        Map<String, Object> values = builder.parameters == null ? Map.of() : new LinkedHashMap<>(builder.parameters);
-        this.parametersJson = nameValueParameters(values, builder.diagnosticParameters);
-        this.parameters = Collections.unmodifiableMap(values);
+        Map<String, Object> values = builder.parameters == null
+                ? Map.of()
+                : Collections.unmodifiableMap(new LinkedHashMap<>(builder.parameters));
+
+        this.parameters     = values;
+        this.parametersJson = nameValueParameters(values);
     }
 
-    private static String nameValueParameters(Map<String, Object> parameters, boolean diagnostic) {
+    private static String nameValueParameters(Map<String, Object> parameters) {
         var array = PARAMETERS_MAPPER.createArrayNode();
-        var iterator = parameters.entrySet().iterator();
-        while (iterator.hasNext()) {
-            var entry = iterator.next();
+        for (var entry : parameters.entrySet()) {
             String name = entry.getKey();
-            if (name == null || name.isBlank() || name.codePointCount(0, name.length()) > PARAMETER_NAME_LIMIT) {
-                if (diagnostic) {
-                    iterator.remove();
-                    continue;
-                }
+            if (name == null || name.isBlank() || name.codePointCount(0, name.length()) > 100) {
                 throw new IllegalArgumentException("XXLResponse parameter name must contain 1..100 characters");
             }
 
-            JsonNode node;
-            try {
-                node = PARAMETERS_MAPPER.valueToTree(entry.getValue());
-            } catch (IllegalArgumentException failure) {
-                if (!diagnostic)
-                    throw failure;
-                iterator.remove();
-                continue;
-            }
+            JsonNode node = PARAMETERS_MAPPER.valueToTree(entry.getValue());
             String value = node.isNull() ? null : node.isTextual() ? node.textValue() : node.toString();
-            if (value != null && value.codePointCount(0, value.length()) > PARAMETER_VALUE_LIMIT) {
-                if (!diagnostic)
-                    throw new IllegalArgumentException("XXLResponse parameter value exceeds 2000 characters: " + name);
-                value = value.substring(0, value.offsetByCodePoints(0, PARAMETER_VALUE_LIMIT - 1)) + "…";
-                entry.setValue(value);
+            if (value != null && value.codePointCount(0, value.length()) > 2000) {
+                throw new IllegalArgumentException("XXLResponse parameter value exceeds 2000 characters: " + name);
             }
             array.addObject().put("name", name).put("value", value);
         }
@@ -199,7 +182,6 @@ public final class XXLResponse {
         private String causeDetails;
 
         private Map<String, Object> parameters;
-        private boolean diagnosticParameters;
 
         public Builder() {
         }
@@ -262,12 +244,6 @@ public final class XXLResponse {
                 parameters().putAll(values);
             }
             return this;
-        }
-
-        /** Сохраняет ошибку при выходе её диагностических атрибутов за границы формата ответа. */
-        public Builder diagnosticParameters(Map<String, Object> values) {
-            diagnosticParameters = true;
-            return parameters(values);
         }
 
         public XXLResponse build() {

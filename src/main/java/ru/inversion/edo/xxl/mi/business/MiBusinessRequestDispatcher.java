@@ -165,15 +165,14 @@ public final class MiBusinessRequestDispatcher
    )
    {
       Attrs context = diagnosticContext(message, request, phase, handlerName);
-      var diagnostics = ErrorDiagnostics.describe(exception, context.toMap());
-      XXLExceptionLogger.log(log, exception, "MI business request failed", diagnostics);
+      XXLExceptionLogger.log(log, exception, "MI business request failed", context.toMap());
       return MiBusinessResult.error(
               originalRequestId(message, request),
               exception.getResultCode(),
               exception.getMessage(),
               context
                       .merge(exception.getAttributes())
-                      .merge(diagnostics.fields())
+                      .merge(ErrorDiagnostics.context(ErrorDiagnostics.describe(exception, context.toMap())))
                       .put("namespace", exception.getNamespace().name())
                       .toMap()
       );

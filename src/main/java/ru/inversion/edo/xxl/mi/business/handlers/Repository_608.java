@@ -47,8 +47,7 @@ public class Repository_608
       Attrs parameters = Attrs.of("inf_id", Handler_608.INF_ID)
             .put("message_uuid", messageId.toString()).put("doc_key", docKey).put("state", state)
             .put("response_time", ORACLE_RESPONSE_TIME.format(responseTime)).putSensitive("message", message);
-      var diagnostics = Attrs.create(parameters.toSafeMap())
-            .put("entity_type", "DOCUMENT").put("entity_id", docKey).toMap();
+      var diagnostics = parameters.toSafeMap();
 
       ApplyResult applied = db.execute(OPERATION, diagnostics, tc -> {
          if (!tc.isOracle())
