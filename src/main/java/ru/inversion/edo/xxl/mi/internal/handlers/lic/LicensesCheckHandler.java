@@ -60,7 +60,7 @@ public class LicensesCheckHandler implements InternalRequestHandler {
          return InternalResult.ok( U.toMap("LICENSE_ID", licId ) );
       }
       else
-         return InternalResult.error( t.second, t.third, U.toMap(" LICENSE_ID", licId ) );
+         return InternalResult.error( t.second, t.third, U.toMap("LICENSE_ID", licId ) );
    }
 
    /** */

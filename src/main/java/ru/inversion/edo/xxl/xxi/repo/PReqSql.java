@@ -49,6 +49,14 @@ import javax.persistence.NamedNativeQuery;
                     FROM xxi.mi_req r
                    WHERE r.external_uuid = CAST(? AS uuid)
                   """
+      ),
+      @NamedNativeQuery(
+            name = "PReqSql.infIdByExternalUuid",
+            query = "SELECT inf_id FROM xxi.mi_req WHERE external_uuid = ?"
+      ),
+      @NamedNativeQuery(
+            name = "PReqSql.infIdByExternalUuid.pg",
+            query = "SELECT inf_id FROM xxi.mi_req WHERE external_uuid = CAST(? AS uuid)"
       )
 })
 public final class PReqSql

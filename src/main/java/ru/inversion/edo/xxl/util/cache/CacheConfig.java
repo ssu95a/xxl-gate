@@ -16,7 +16,7 @@ public class CacheConfig {
    @Bean
    public CacheManager longTermCacheManager( )
    {
-      CaffeineCacheManager cm = new CaffeineCacheManager("smr");
+      CaffeineCacheManager cm = new CaffeineCacheManager("smr", "lic");
       cm.setCaffeine(Caffeine.newBuilder().maximumSize(1).expireAfterWrite(23, TimeUnit.HOURS) );
       return cm;
    }

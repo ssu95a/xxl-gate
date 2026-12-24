@@ -363,9 +363,11 @@ public class ReqRepository {
               tc -> {
                  List<Integer> rows =
                      new SQLDataSet<>(tc, Integer.class)
-                        .sql("select inf_id from xxi.mi_req where external_uuid=?" ).set(0,externalUuid).rowMapper( (rs, rowNum) -> rs.getInt("inf_id"))
-                           .queryAllRows()
-                     .execute()
+                        .sql(XXIDsDao.getNativeQuery(tc, PReqSql.class, "PReqSql.infIdByExternalUuid"))
+                        .set(0, externalUuid.toString())
+                        .rowMapper((rs, rowNum) -> rs.getInt("inf_id"))
+                        .queryAllRows()
+                        .execute()
                         .getRows();
 
                  if( rows == null || rows.isEmpty() )
