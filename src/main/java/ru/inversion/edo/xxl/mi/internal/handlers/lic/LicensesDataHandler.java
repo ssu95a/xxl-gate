@@ -4,6 +4,7 @@ import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Component;
 
 import java.util.Set;
+import java.util.concurrent.ConcurrentSkipListSet;
 
 /**
  * Данные из таблицы лицензий
@@ -21,7 +22,7 @@ public class LicensesDataHandler {
     @Cacheable( cacheNames = "lic", cacheManager = "longTermCacheManager", key = "'available'" )
     public Set<Integer> availableLicenses(  )
     {
-        return repository.getAvailableLicenses( );
+        return new ConcurrentSkipListSet<>(repository.getAvailableLicenses());
     }
 
 }
