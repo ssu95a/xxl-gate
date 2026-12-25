@@ -2,6 +2,7 @@ package ru.inversion.edo.xxl.xxi.repo;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Repository;
+import ru.inversion.db.DBIterResult;
 import ru.inversion.db.DBSingleResult;
 import ru.inversion.edo.xxl.error.Errors;
 import ru.inversion.edo.xxl.xxi.db.XxiRepositoryExecutor;
@@ -17,7 +18,7 @@ import java.util.Map;
 public class InfRepository {
 
    private static final String INF_ID_BY_NAMESPACE =
-         "SELECT inf_id FROM mi_inf WHERE namespace_inf = :namespace";
+         "SELECT inf_id FROM mi_inf WHERE LOWER(TRIM(namespace_inf)) = LOWER(TRIM(:namespace))";
 
    private final XxiRepositoryExecutor db;
 
@@ -38,18 +39,26 @@ public class InfRepository {
             .orElseThrow(() -> Errors.infNotFound(infId));
    }
 
-   /** Находит вид сведений по точному namespace входящего сообщения MI. */
+   /** Находит вид сведений по namespace без учёта регистра и краевых пробелов. */
    public Integer findInfIdByNamespace(String namespace)
    {
-      if (namespace == null || namespace.isEmpty())
+      if (namespace == null || namespace.isBlank())
          return null;
 
-      return db.execute("InfRepository.findInfIdByNamespace", Map.of("namespace_inf", namespace),
-            tc -> new DBSingleResult<Object, Integer>(tc, Integer.class)
-                  .sql(INF_ID_BY_NAMESPACE)
-                  .set("namespace", namespace)
-                  .execute()
-                  .orElse(null));
+      Map<String, Object> context = Map.of("namespace_inf", namespace);
+      return db.execute("InfRepository.findInfIdByNamespace", context, tc -> {
+         try (var query = new DBIterResult<>(tc, Integer.class)) {
+            var rows = query.sql(INF_ID_BY_NAMESPACE).set("namespace", namespace).execute();
+            if (!rows.hasNext())
+               return null;
+
+            Integer infId = rows.next();
+            if (rows.hasNext())
+               throw Errors.config("Multiple MI_INF rows match namespace '" + namespace + "'", context);
+
+            return infId;
+         }
+      });
    }
 
    /** Одинаковая проекция для обеих БД. Роли MI_INF — −1 инициатор, +1 ответчик. */
