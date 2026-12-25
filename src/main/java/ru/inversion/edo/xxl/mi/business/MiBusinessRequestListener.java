@@ -88,6 +88,7 @@ public class MiBusinessRequestListener
       {
          case Errors.ResultCode.DB_ERROR,
               Errors.ResultCode.TECHNICAL_BREAK -> true;
+         case Errors.ResultCode.MI_TRANSPORT_FAILED -> "1".equals(response.attributes().get("retry_safe"));
 
          default -> false;
       };

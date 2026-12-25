@@ -19,8 +19,10 @@ public final class ErrorDiagnostics
    private static final Pattern ORACLE_ERROR = Pattern.compile("\\bORA-\\d{5}\\b");
    private static final Pattern ORACLE_FRAME = Pattern.compile("ORA-06512:[^\\r\\n]*?\"([^\"]+)\"[^\\r\\n]*?(\\d+)\\s*$", Pattern.MULTILINE);
    private static final Pattern REPORTED_LOCATION = Pattern.compile("(?:^|;\\s*)location=([\\w.$:#-]+)");
+   private static final Pattern REPORTED_ERROR_LAYER = Pattern.compile("(?:^|;\\s*)error_layer=(XXI|XXL_ORA|XXL|MI_TRANSPORT)(?=;|$)", Pattern.MULTILINE);
    private static final Pattern REPORTED_LAYER = Pattern.compile("(?:^|;\\s*)layer=(XXI|XXL)(?=;|$)", Pattern.MULTILINE);
-   private static final Pattern XXI_PACKAGE = Pattern.compile("^(?:XXI\\.)?RD_PKG(?:[.:]|$)", Pattern.CASE_INSENSITIVE);
+   private static final Pattern XXI_PACKAGE = Pattern.compile("^(?:XXI\\.)?(?:RD_PKG|AFD_PKG)(?:[.:]|$)", Pattern.CASE_INSENSITIVE);
+   private static final Pattern MI_0054_PACKAGE = Pattern.compile("^(?:XXI\\.)?MI_0054_API(?:[.:]|$)", Pattern.CASE_INSENSITIVE);
    private static final List<String> FIELDS = List.of(
          "error_layer", "error_location", "entity_type", "entity_id", "namespace", "operation", "phase", "handler",
          "wsp_id", "inf_id", "inf_namespace", "request_type", "query_type", "doc_type", "file_type", "file_name",
@@ -168,13 +170,21 @@ public final class ErrorDiagnostics
       if (reported != null)
          return reported;
 
-      return location != null && XXI_PACKAGE.matcher(location).find() ? "XXI" : "XXL";
+      if (location != null && XXI_PACKAGE.matcher(location).find())
+         return "XXI";
+      if (location != null && MI_0054_PACKAGE.matcher(location).find())
+         return "XXL_ORA";
+      return "XXL";
    }
 
-   private static String reportedLayer(String message)
+   public static String reportedLayer(String message)
    {
       if (message == null)
          return null;
+
+      var explicit = REPORTED_ERROR_LAYER.matcher(message);
+      if (explicit.find())
+         return explicit.group(1);
 
       var matcher = REPORTED_LAYER.matcher(message);
       return matcher.find() ? matcher.group(1) : null;

@@ -1,6 +1,7 @@
 package ru.inversion.edo.xxl.mi.business.handlers;
 
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Repository;
 import ru.inversion.datacall.IDataCall;
 import ru.inversion.datacall.SQLCallBuilder;
@@ -20,6 +21,7 @@ import java.util.UUID;
 
 @Repository
 @RequiredArgsConstructor
+@Slf4j
 public class Repository_54
 {
    private static final URL DEF_XML = Repository_54.class.getResource("plsql/def.xml");
@@ -80,32 +82,31 @@ public class Repository_54
             if( Integer.valueOf(-1).equals(code) && reqId == null && itmId == null && info != null && info.startsWith( DUPLICATE_REQUEST + ":"))
             {
                tc.rollback();
-               return MiBusinessResult.error( request.requestId(), DUPLICATE_REQUEST, info, context.toMap() );
+               return MiBusinessResult.error(request.requestId(), DUPLICATE_REQUEST, info,
+                     context.put("error_layer", "XXL_ORA").put("error_location", OPERATION).toMap());
             }
 
             if( code == null || (code != 0 && code != -1) || reqId == null || itmId == null )
                 throw Errors.xxiCallFailed(OPERATION, reqId == null ? 0L : reqId, code == null ? -1 : code, "Неожиданный результат приёма ВС 54: " + info);
 
-            MiBusinessResult result;
+            String location = ErrorDiagnostics.reportedLocation(info);
+            String errorLayer = ErrorDiagnostics.reportedLayer(info);
+            if (code != 0 && location == null)
+               location = OPERATION;
+            if (errorLayer == null && location != null)
+               errorLayer = ErrorDiagnostics.oracleLayer(null, location);
+            context.putIfNotNull("error_location", location).putIfNotNull("error_layer", errorLayer);
 
-            if( code == 0 )
-                result = MiBusinessResult.success(request.requestId(), MiBusinessResult.CODE_SUCCESS, info, Map.of("req_id", reqId, "itm_id", itmId), context.toMap() );
-            else
-            {
-               String location = ErrorDiagnostics.reportedLocation(info);
-               if( location == null )
-                   location = OPERATION;
-
-               result = MiBusinessResult.error (
-                  request.requestId(),
-                  Errors.ResultCode.XXI_CALL_FAILED,
-                  info,
-                  context.put("error_location", location).put("error_layer", ErrorDiagnostics.oracleLayer(info, location)).toMap()
-               );
-            }
+            MiBusinessResult result = code == 0
+                  ? MiBusinessResult.success(request.requestId(), MiBusinessResult.CODE_SUCCESS, info,
+                        Map.of("req_id", reqId, "itm_id", itmId), context.toMap())
+                  : MiBusinessResult.error(request.requestId(), Errors.ResultCode.XXI_CALL_FAILED, info, context.toMap());
 
             // При штатном отказе Oracle уже откатил бизнес-изменения и сохранил результат в журнале.
             tc.commit();
+            String xxiResult = code != 0 ? "ERROR" : "XXI".equals(errorLayer) ? "REJECTED" : "SUCCESS";
+            log.info("MI_0054 receive completed: req_id={}, itm_id={}, sig_id={}, ret_code={}, error_layer={}, xxi_result={}",
+                  reqId, itmId, sigId, code, errorLayer, xxiResult);
             return result;
          }
          catch (Exception failure)

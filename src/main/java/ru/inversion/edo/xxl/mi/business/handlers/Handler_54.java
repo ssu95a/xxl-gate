@@ -1,5 +1,6 @@
 package ru.inversion.edo.xxl.mi.business.handlers;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -14,6 +15,7 @@ import ru.inversion.edo.xxl.util.Attrs;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.SocketTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeParseException;
@@ -47,15 +49,25 @@ public class Handler_54 implements MiBusinessRequestHandler
          throw Errors.miBusinessPayloadBadFormat("ВС 54 требует идентификаторы запроса и сообщения MI", context);
 
       final String signalJson;
-      final JsonNode signal;
       try (InputStream stream = payload.openStream())
       {
          signalJson = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
-         signal = objectMapper.reader().with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS).readTree(signalJson);
       }
       catch (IOException failure)
       {
-         throw Errors.miBusinessPayloadBadFormat("Не удалось прочитать JSON сигнала ВС 54", failure, context);
+         throw Errors.miTransportFailed("Не удалось прочитать payload ВС 54 из транспорта", failure,
+               Attrs.create(context).put("phase", "read_payload")
+                     .put("retry_safe", failure instanceof SocketTimeoutException ? "1" : "0").toMap());
+      }
+
+      final JsonNode signal;
+      try
+      {
+         signal = objectMapper.reader().with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS).readTree(signalJson);
+      }
+      catch (JsonProcessingException failure)
+      {
+         throw Errors.miBusinessPayloadBadFormat("Некорректный JSON сигнала ВС 54", failure, context);
       }
 
       if (signal == null || !signal.isObject())
