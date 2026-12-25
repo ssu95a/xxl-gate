@@ -9,7 +9,6 @@ import ru.inversion.edo.xxl.error.XXLException;
 import ru.inversion.edo.xxl.error.XXLExceptionLogger;
 import ru.inversion.edo.xxl.util.Attrs;
 import ru.inversion.edo.xxl.xxi.repo.InfRepository;
-import ru.inversion.utils.S;
 import ru.inversion.utils.U;
 
 import java.util.*;
@@ -57,11 +56,13 @@ public final class MiBusinessRequestDispatcher
              throw Errors.miBusinessPayloadBadFormat( "MI business parser returned null", attributes(message, null).toMap() );
 
          phase = "resolve_inf_id";
-         Integer infId = resolveInfId( request.requestType() );
+         String namespace = request.requestType();
+         Integer infId = infRepository.findInfIdByNamespace(namespace);
 
          if( infId == null )
             throw Errors.miBusinessPayloadBadFormat(
-              "MI business requestType is empty", attributes(message, request).toMap()
+              "MI business namespace '" + namespace + "' not found in MI_INF.NAMESPACE_INF",
+              attributes(message, request).toMap()
             );
 
          request = request.withInfId(infId);
@@ -234,15 +235,4 @@ public final class MiBusinessRequestDispatcher
       return result;
    }
 
-   /** */
-   private Integer resolveInfId( String ns )
-   {
-      if( S.isNullOrEmpty(ns) )
-          return null;
-
-      ns = ns.trim().toLowerCase(Locale.ROOT);
-
-      return infRepository.findInfIdByNamespace(ns);
-
-   }
 }
