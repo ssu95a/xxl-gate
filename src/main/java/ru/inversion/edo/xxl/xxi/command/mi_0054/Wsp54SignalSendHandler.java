@@ -17,8 +17,7 @@ abstract class Wsp54SignalSendHandler extends XxiCommandHandler
    private final int infId;
    private final String sourceModule;
 
-   protected Wsp54SignalSendHandler(ReqRepository reqRepository, MiPublisher miPublisher,
-                                   Wsp54SignalRepository repository, int infId, String sourceModule)
+   protected Wsp54SignalSendHandler(ReqRepository reqRepository, MiPublisher miPublisher, Wsp54SignalRepository repository, int infId, String sourceModule)
    {
       super(reqRepository, miPublisher);
       this.repository = repository;
@@ -44,9 +43,9 @@ abstract class Wsp54SignalSendHandler extends XxiCommandHandler
       PayloadDto payload = repository.loadPayload(context.reqId(), infId);
 
       return XxlMiEnvelope.xxiRequest(context)
-            .source(source -> source.module(sourceModule))
-            .payload(body -> body.contentType(payload.mediaType())
-                  .data(payload.data()).dataSize(payload.dataSize()))
+               .source ( source -> source.module(sourceModule))
+               .payload( body -> body.contentType(payload.mediaType())
+               .data   ( payload.data()).dataSize(payload.dataSize()))
             .build();
    }
 

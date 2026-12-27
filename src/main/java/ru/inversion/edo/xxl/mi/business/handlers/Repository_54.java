@@ -43,17 +43,16 @@ public class Repository_54
              .put( "message_uuid", request.messageId().toString() )
              .put( "correlation_id", request.correlationId() == null ? null : request.correlationId().toString() )
              .put( "sig_type_id", sigTypeId.toString()).put("sig_id", sigId.toString() )
-             .put( "sig_dt", ORACLE_SIGNAL_TIME.format(sigDt) )
+             .put( "sig_dt",      ORACLE_SIGNAL_TIME.format(sigDt) )
              .put( "entity_type", "SIGNAL" )
-             .put( "entity_id", sigId.toString() );
+             .put( "entity_id",   sigId.toString() );
 
       Attrs parameters = Attrs.create( context.toMap() ).putSensitive( "sig_payload", signalJson );
 
       return db.execute(OPERATION, context.toMap(), tc -> {
 
-         if(!tc.isOracle() )
-             throw Errors.config("Приём сигнала ВС 54 требует Oracle для вызова " + OPERATION, context.toMap());
-
+         if( !tc.isOracle() )
+              throw Errors.config("Приём сигнала ВС 54 требует Oracle для вызова " + OPERATION, context.toMap());
          try
          {
             if( tc.getConnection().getAutoCommit() )
@@ -89,12 +88,15 @@ public class Repository_54
             if( code == null || (code != 0 && code != -1) || reqId == null || itmId == null )
                 throw Errors.xxiCallFailed(OPERATION, reqId == null ? 0L : reqId, code == null ? -1 : code, "Неожиданный результат приёма ВС 54: " + info);
 
-            String location = ErrorDiagnostics.reportedLocation(info);
+            String location   = ErrorDiagnostics.reportedLocation(info);
             String errorLayer = ErrorDiagnostics.reportedLayer(info);
-            if (code != 0 && location == null)
+
+            if( code != 0 && location == null)
                location = OPERATION;
-            if (errorLayer == null && location != null)
-               errorLayer = ErrorDiagnostics.oracleLayer(null, location);
+
+            if( errorLayer == null && location != null)
+                errorLayer = ErrorDiagnostics.oracleLayer(null, location);
+
             context.putIfNotNull("error_location", location).putIfNotNull("error_layer", errorLayer);
 
             MiBusinessResult result = code == 0
@@ -104,9 +106,10 @@ public class Repository_54
 
             // При штатном отказе Oracle уже откатил бизнес-изменения и сохранил результат в журнале.
             tc.commit();
-            String xxiResult = code != 0 ? "ERROR" : "XXI".equals(errorLayer) ? "REJECTED" : "SUCCESS";
-            log.info("MI_0054 receive completed: req_id={}, itm_id={}, sig_id={}, ret_code={}, error_layer={}, xxi_result={}",
-                  reqId, itmId, sigId, code, errorLayer, xxiResult);
+
+            final String xxiResult = code != 0 ? "ERROR" : "XXI".equals(errorLayer) ? "REJECTED" : "SUCCESS";
+            log.info("MI_0054 receive completed: req_id={}, itm_id={}, sig_id={}, ret_code={}, error_layer={}, xxi_result={}", reqId, itmId, sigId, code, errorLayer, xxiResult);
+
             return result;
          }
          catch (Exception failure)
