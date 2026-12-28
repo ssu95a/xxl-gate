@@ -1,0 +1,185 @@
+package ru.inversion.edo.xxl.mi.business.handlers;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.core.env.Environment;
+import org.springframework.core.io.ResourceLoader;
+import org.springframework.stereotype.Service;
+import ru.inversion.edo.xxl.error.Errors;
+import ru.inversion.edo.xxl.xxi.db.XxiRepositoryExecutor;
+import ru.inversion.edo.xxl.xxi.print.DogPrintRenderer;
+import ru.inversion.edo.xxl.xxi.print.DogPrintRepository;
+
+import java.io.File;
+import java.io.IOException;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.Map;
+import java.util.concurrent.TimeUnit;
+
+/** Подготовка PDF договора для ВС 202. Oracle-сессия закрывается до запуска рендерера. */
+@Service
+final class DogPrintService {
+    private static final Logger LOG = LoggerFactory.getLogger(DogPrintService.class);
+    private static final String PROPERTY_PREFIX = "xxl.mi-0202.print.";
+    private static final String OPERATION = "MI_0202.print_Dog";
+    private static final byte[] PDF_HEADER = {'%', 'P', 'D', 'F', '-'};
+    private static final int RENDERER_LOG_LIMIT = 4_096;
+
+    private final XxiRepositoryExecutor db;
+    private final Environment environment;
+    private final ResourceLoader resources;
+
+    DogPrintService(XxiRepositoryExecutor db, Environment environment, ResourceLoader resources) {
+        this.db = db;
+        this.environment = environment;
+        this.resources = resources;
+    }
+
+    byte[] render(long dogId) {
+        if (dogId <= 0) {
+            throw new IllegalArgumentException("Invalid contract identifier: " + dogId);
+        }
+
+        Map<String, Object> context = Map.of("inf_id", 202, "dog_id", dogId, "operation", OPERATION);
+        PrintSettings settings;
+        try {
+            settings = readSettings();
+        } catch (IllegalArgumentException | IllegalStateException | IOException failure) {
+            throw Errors.config("Некорректная конфигурация печати договора ВС 202", failure, context);
+        }
+
+        Path work = null;
+        try {
+            work = Files.createTempDirectory("xxl-202-print-").toAbsolutePath();
+            Path spool = work.resolve("contract.spool");
+            DogPrintRepository.PreparedPrint prepared = db.execute(OPERATION, context, tc -> {
+                if (tc.isAutoCommit()) {
+                    tc.setAutoCommit(false);
+                }
+                return settings.repository().prepare(tc, dogId, spool);
+            });
+
+            byte[] pdf = renderInChild(settings, prepared, work);
+            LOG.info("PDF договора ВС 202 сформирован: dog_id={}, bytes={}", dogId, pdf.length);
+            return pdf;
+        } catch (InterruptedException failure) {
+            Thread.currentThread().interrupt();
+            throw Errors.payloadBuildFailed("Печать договора ВС 202 прервана", failure, context);
+        } catch (IOException failure) {
+            throw Errors.payloadBuildFailed("Не удалось сформировать PDF договора ВС 202", failure, context);
+        } finally {
+            if (work != null) {
+                cleanWorkDirectory(work, dogId);
+            }
+        }
+    }
+
+    private PrintSettings readSettings() throws IOException {
+        Path engine = Path.of(requiredProperty("engine-jar")).toRealPath();
+        if (!Files.isRegularFile(engine)) {
+            throw new IOException("Печатный JAR не найден: " + engine);
+        }
+        Path templates = Path.of(requiredProperty("templates-dir")).toRealPath();
+        if (!Files.isDirectory(templates)) {
+            throw new IOException("Каталог шаблонов не найден: " + templates);
+        }
+
+        int timeout = Integer.parseInt(environment.getProperty(PROPERTY_PREFIX + "timeout-seconds", "120"));
+        if (timeout <= 0) {
+            throw new IllegalArgumentException(PROPERTY_PREFIX + "timeout-seconds должен быть больше нуля");
+        }
+
+        var repository = new DogPrintRepository(
+                xmlResource("dog-xml"), xmlResource("config-xml"), xmlResource("cursor-xml"));
+        return new PrintSettings(engine, templates, timeout, repository);
+    }
+
+    private URL xmlResource(String name) throws IOException {
+        var resource = resources.getResource(requiredProperty(name));
+        if (!resource.exists()) {
+            throw new IOException("XML печати не найден: " + resource.getDescription());
+        }
+        return resource.getURL();
+    }
+
+    private String requiredProperty(String name) {
+        return environment.getRequiredProperty(PROPERTY_PREFIX + name);
+    }
+
+    private static byte[] renderInChild(PrintSettings settings, DogPrintRepository.PreparedPrint prepared, Path work)
+            throws IOException, InterruptedException {
+        Path template = settings.templates().resolve(prepared.templateName()).toRealPath();
+        if (!template.startsWith(settings.templates()) || !Files.isRegularFile(template)) {
+            throw new IOException("Шаблон договора недоступен: " + prepared.templateName());
+        }
+        Path pdf = work.resolve("contract.pdf");
+        Path log = work.resolve("renderer.log");
+
+        String className = DogPrintRenderer.class.getName();
+        Path classFile = work.resolve(className.replace('.', '/') + ".class");
+        Files.createDirectories(classFile.getParent());
+        try (var source = DogPrintRenderer.class.getResourceAsStream("DogPrintRenderer.class")) {
+            if (source == null) {
+                throw new IOException("Класс рендерера PDF недоступен");
+            }
+            Files.copy(source, classFile);
+        }
+
+        String javaName = System.getProperty("os.name").startsWith("Windows") ? "java.exe" : "java";
+        Path java = Path.of(System.getProperty("java.home"), "bin", javaName);
+        Process child = new ProcessBuilder(java.toString(), "-Djava.awt.headless=true", "-Djava.io.tmpdir=" + work,
+                "-cp", work + File.pathSeparator + settings.engine(), className,
+                prepared.spool().toString(), prepared.charset().name(), template.toString(), pdf.toString())
+                .directory(work.toFile()).redirectErrorStream(true).redirectOutput(log.toFile()).start();
+
+        try {
+            child.getOutputStream().close();
+            if (!child.waitFor(settings.timeout(), TimeUnit.SECONDS)) {
+                throw new IOException("Рендерер PDF не завершился за " + settings.timeout() + " сек.");
+            }
+            if (child.exitValue() != 0) {
+                throw new IOException("Код выхода PDF-рендерера " + child.exitValue() + ". " + logTail(log));
+            }
+        } finally {
+            if (child.isAlive()) {
+                child.destroyForcibly();
+                child.waitFor(5, TimeUnit.SECONDS);
+            }
+        }
+
+        byte[] result = Files.readAllBytes(pdf);
+        if (result.length < PDF_HEADER.length
+                || !Arrays.equals(result, 0, PDF_HEADER.length, PDF_HEADER, 0, PDF_HEADER.length)) {
+            throw new IOException("Рендерер вернул файл без сигнатуры PDF");
+        }
+        return result;
+    }
+
+    private static String logTail(Path path) throws IOException {
+        try (var input = Files.newInputStream(path)) {
+            input.skipNBytes(Math.max(0, Files.size(path) - RENDERER_LOG_LIMIT));
+            return new String(input.readNBytes(RENDERER_LOG_LIMIT), StandardCharsets.UTF_8).trim();
+        }
+    }
+
+    private static void cleanWorkDirectory(Path work, long dogId) {
+        try {
+            Iterable<Path> paths;
+            try (var files = Files.walk(work)) {
+                paths = files.sorted(Comparator.reverseOrder()).toList();
+            }
+            for (Path path : paths) {
+                Files.deleteIfExists(path);
+            }
+        } catch (IOException failure) {
+            LOG.warn("Не удалось очистить рабочий каталог печати договора ВС 202: dog_id={}", dogId, failure);
+        }
+    }
+
+    private record PrintSettings(Path engine, Path templates, int timeout, DogPrintRepository repository) {}
+}
