@@ -2,10 +2,12 @@ package ru.inversion.edo.xxl.mi.business.handlers;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
+import ru.inversion.edo.xxl.error.Errors;
 import ru.inversion.edo.xxl.mi.business.MiBusinessRequest;
 import ru.inversion.edo.xxl.mi.business.MiBusinessRequestHandler;
 import ru.inversion.edo.xxl.mi.business.MiBusinessResult;
 
+import java.io.IOException;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -53,7 +55,12 @@ public class Handler_202 implements MiBusinessRequestHandler {
 
    private void printIfPending(Repository_202.DepositPrint deposit) {
       if (deposit != null && !deposit.pdfReady()) {
-         repository.saveContractPdf(deposit, dogPrintService.render(deposit.dogId()));
+         try (var pdf = dogPrintService.getOrCreate(deposit.itemId())) {
+            // Входящий обработчик только обеспечивает сохранение PDF.
+         } catch (IOException failure) {
+            throw Errors.payloadBuildFailed("Не удалось закрыть поток PDF договора ВС 202", failure,
+                  Map.of("inf_id", 202, "req_id", deposit.reqId(), "itm_id", deposit.itemId()));
+         }
       }
    }
 }

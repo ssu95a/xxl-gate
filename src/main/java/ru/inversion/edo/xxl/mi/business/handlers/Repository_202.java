@@ -6,6 +6,7 @@ import ru.inversion.edo.xxl.xxi.db.XxiRepositoryExecutor;
 import ru.inversion.tc.TaskContext;
 
 import java.io.ByteArrayInputStream;
+import java.io.InputStream;
 import java.net.URL;
 import java.sql.SQLException;
 import java.time.OffsetDateTime;
@@ -29,15 +30,18 @@ public class Repository_202 extends AbstractMiBusinessRepository {
            JOIN mi_0202 i ON i.req_id = r.req_id
           WHERE r.inf_id = 202 AND r.original_req_uuid = ? AND i.dog_id IS NOT NULL
          """;
+   private static final String CONTRACT_PDF_SQL = """
+         SELECT req_id, dog_id,
+                CASE WHEN pdf_created_at IS NOT NULL THEN 1 ELSE 0 END AS pdf_created,
+                contract_pdf
+           FROM mi_0202
+          WHERE itm_id = ?
+         """;
    private static final String STORE_PDF_SQL = """
          UPDATE mi_0202
             SET contract_pdf = ?, pdf_created_at = SYSTIMESTAMP
           WHERE itm_id = ? AND req_id = ? AND dog_id = ?
             AND contract_pdf IS NULL AND pdf_created_at IS NULL
-         """;
-   private static final String PDF_EXISTS_SQL = """
-         SELECT 1 FROM mi_0202 WHERE itm_id = ? AND req_id = ? AND dog_id = ?
-            AND (contract_pdf IS NOT NULL OR pdf_created_at IS NOT NULL)
          """;
 
    protected Repository_202(XxiRepositoryExecutor db ) {
@@ -72,40 +76,59 @@ public class Repository_202 extends AbstractMiBusinessRepository {
       });
    }
 
+   /** Читает PDF по ITM_ID. Возвращённый поток живёт независимо от Oracle-сессии. */
+   ContractPdf findContractPdf(long itemId)
+   {
+      return db.execute("MI_0202.find_Contract_Pdf", Map.of("inf_id", 202, "itm_id", itemId), tc -> {
+         try (var query = tc.getConnection().prepareStatement(CONTRACT_PDF_SQL)) {
+            query.setLong(1, itemId);
+            try (var rows = query.executeQuery()) {
+               if (!rows.next()) {
+                  return null;
+               }
+
+               long reqId = rows.getLong("req_id");
+               long dogId = rows.getLong("dog_id");
+               boolean created = rows.getInt("pdf_created") == 1;
+               try (InputStream blob = rows.getBinaryStream("contract_pdf")) {
+                  if (blob == null) {
+                     return new ContractPdf(reqId, dogId, created, null);
+                  }
+                  byte[] bytes = blob.readAllBytes();
+                  if (bytes.length == 0) {
+                     throw new SQLException("Пустой CONTRACT_PDF в MI_0202 для ITM_ID=" + itemId);
+                  }
+                  return new ContractPdf(reqId, dogId, created, new ByteArrayInputStream(bytes));
+               }
+            }
+         }
+      });
+   }
+
    /** Фиксирует первый PDF и дату его формирования в строке исходной заявки. */
-   void saveContractPdf(DepositPrint deposit, byte[] pdf)
+   void saveContractPdf(long itemId, ContractPdf contract, byte[] pdf)
    {
       db.executeVoid("MI_0202.save_Contract_Pdf",
-            Map.of("inf_id", 202, "req_id", deposit.reqId(), "itm_id", deposit.itemId(), "dog_id", deposit.dogId()), tc -> {
+            Map.of("inf_id", 202, "req_id", contract.reqId(), "itm_id", itemId, "dog_id", contract.dogId()), tc -> {
          configureTransaction(tc);
          int updated;
          try (var body = new ByteArrayInputStream(pdf);
               var update = tc.getConnection().prepareStatement(STORE_PDF_SQL)) {
             update.setBlob(1, body, pdf.length);
-            update.setLong(2, deposit.itemId());
-            update.setLong(3, deposit.reqId());
-            update.setLong(4, deposit.dogId());
+            update.setLong(2, itemId);
+            update.setLong(3, contract.reqId());
+            update.setLong(4, contract.dogId());
             updated = update.executeUpdate();
          }
          if (updated == 1) {
             tc.commit();
-         } else if (updated != 0 || !hasStoredPdf(tc, deposit)) {
-            throw new SQLException("Не удалось сохранить PDF в MI_0202 для ITM_ID=" + deposit.itemId());
+         } else if (updated != 0) {
+            throw new SQLException("Обновлено несколько строк MI_0202 для ITM_ID=" + itemId);
          }
       });
    }
 
-   private static boolean hasStoredPdf(TaskContext tc, DepositPrint deposit) throws SQLException
-   {
-      try (var query = tc.getConnection().prepareStatement(PDF_EXISTS_SQL)) {
-         query.setLong(1, deposit.itemId());
-         query.setLong(2, deposit.reqId());
-         query.setLong(3, deposit.dogId());
-         try (var rows = query.executeQuery()) {
-            return rows.next();
-         }
-      }
-   }
+   record ContractPdf(long reqId, long dogId, boolean created, InputStream content) {}
 
    record DepositPrint(long reqId, long itemId, long dogId, boolean pdfReady) {}
 
