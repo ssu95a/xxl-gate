@@ -24,6 +24,8 @@ import ru.inversion.tc.TaskContext;
 public final class DogPrintRepository {
     private static final long REPORT_TYPE_ID = 700015L;
     private static final long REPORT_ID = 49L;
+    private static final String TEMPLATE_PATH_PROPERTY = "MI_0202_AGR_TEXT_TEMPLATE_PATH";
+    private static final String REPORT_JAR_PATH_PROPERTY = "MI_0202_AGR_TEXT_REPORT_JAR_PATH";
     private static final int SSC_CODE = 0;
     private static final int MIN_PARAMETERS = 10;
     private static final int CLOB_BUFFER_LENGTH = 16_000;
@@ -49,6 +51,7 @@ public final class DogPrintRepository {
         calculate(tc, dogId);
         checkReportAccess(tc);
         ReportConfig config = readConfig(tc);
+        PrintPaths paths = readPrintPaths(tc, config.template());
         List<String> params = resolveParams(tc, dogId);
         audit(tc, params);
 
@@ -57,7 +60,7 @@ public final class DogPrintRepository {
             writeSpool(tc, spool, config.charset(), cursors);
         }
 
-        return new PreparedPrint(spool, config.template(), config.charset());
+        return new PreparedPrint(spool, paths.template(), config.charset(), paths.reportJar());
     }
 
     private void calculate(TaskContext tc, long dogId) throws Exception {
@@ -109,15 +112,32 @@ public final class DogPrintRepository {
         }
     }
 
+    private static PrintPaths readPrintPaths(TaskContext tc, String defaultTemplate) throws SQLException {
+        try (var query = tc.getConnection().prepareStatement("""
+                SELECT MI_Prp.get_Inf_Property(202, ?, NULL),
+                       MI_Prp.get_Inf_Property(202, ?, NULL)
+                  FROM dual
+                """)) {
+            query.setString(1, TEMPLATE_PATH_PROPERTY);
+            query.setString(2, REPORT_JAR_PATH_PROPERTY);
+            try (var rows = query.executeQuery()) {
+                if (!rows.next()) {
+                    throw new SQLException("Не удалось прочитать пути файлов печати ВС 202 из MI_Prp");
+                }
+                String template = rows.getString(1);
+                return new PrintPaths(template == null || template.isBlank() ? defaultTemplate : template, rows.getString(2));
+            }
+        }
+    }
+
     private ReportConfig readConfig(TaskContext tc) throws Exception {
         try (IDataCall call = open(tc, configXml, "AP_SERVER.GetReportConf")) {
             reportParams(call).execute();
-            String template = call.get("Report_Ufs");
             String charset = call.get("Charset_Name");
-            if (template == null || template.isBlank() || charset == null || charset.isBlank()) {
-                throw new IllegalStateException("AP_SERVER.GetReportConf: не заданы шаблон или кодировка макета 49");
+            if (charset == null || charset.isBlank()) {
+                throw new IllegalStateException("AP_SERVER.GetReportConf: не задана кодировка макета 49");
             }
-            return new ReportConfig(template, Charset.forName(charset));
+            return new ReportConfig(call.get("Report_Ufs"), Charset.forName(charset));
         }
     }
 
@@ -310,9 +330,11 @@ public final class DogPrintRepository {
         return SQLCallBuilder.NEW(tc).url(xml).name(name).build();
     }
 
-    public record PreparedPrint(Path spool, String templateName, Charset charset) {}
+    public record PreparedPrint(Path spool, String templateName, Charset charset, String reportJarPath) {}
 
     private record ReportConfig(String template, Charset charset) {}
+
+    private record PrintPaths(String template, String reportJar) {}
 
     private record CatalogParam(int number, String defaultValue, boolean saved) {}
 }
