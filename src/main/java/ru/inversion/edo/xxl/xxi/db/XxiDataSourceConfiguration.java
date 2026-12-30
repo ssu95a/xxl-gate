@@ -49,8 +49,10 @@ public class XxiDataSourceConfiguration
       try( PasswordAuthenticationCleaner ignored = new PasswordAuthenticationCleaner(authentication) )
       {
          DriverManagerDataSource dataSource = new DriverManagerDataSource();
+         String url = withPostgresCallMode(properties.determineUrl());
 
-         dataSource.setUrl( withPostgresCallMode(properties.determineUrl()) );
+         dataSource.setUrl(url);
+         dataSource.setConnectionProperties(XxiDataSource.applicationProperties(url));
          dataSource.setDriverClassName( properties.determineDriverClassName() );
          dataSource.setUsername( authentication.getUserName() );
          dataSource.setPassword( String.valueOf(authentication.getPassword()) );
@@ -81,6 +83,7 @@ public class XxiDataSourceConfiguration
       String effectiveUrl = withPostgresCallMode(poolUrl);
       if (!Objects.equals(poolUrl, effectiveUrl))
          delegate.setJdbcUrl(effectiveUrl);
+      delegate.getDataSourceProperties().putAll(XxiDataSource.applicationProperties(effectiveUrl));
 
       return new XxiDataSource( delegate, authDataSource, withPostgresCallMode(properties.determineUrl()) );
    }

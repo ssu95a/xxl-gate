@@ -17,6 +17,8 @@ import java.util.logging.Logger;
 
 public final class XxiDataSource implements DataSource
 {
+   private static final String APPLICATION_NAME = "xxl-gate";
+
    private final DataSource delegate;
    private final DataSource authDataSource;
    private final String jdbcUrl;
@@ -68,6 +70,7 @@ public final class XxiDataSource implements DataSource
          databaseAuthentication = authenticate( technicalConnection, requested, properties );
       }
 
+      properties.putAll(applicationProperties(jdbcUrl));
       properties.setProperty( "user",     databaseAuthentication.getUserName() );
       properties.setProperty( "password", String.valueOf( databaseAuthentication.getPassword() ) );
 
@@ -99,6 +102,19 @@ public final class XxiDataSource implements DataSource
       throw new SQLException( "Unsupported XXI database product: " + productName );
    }
 
+
+   /** Метка приложения передаётся при открытии физического JDBC-соединения. */
+   static Properties applicationProperties(String jdbcUrl)
+   {
+      var properties = new Properties();
+      if (jdbcUrl != null && jdbcUrl.startsWith("jdbc:postgresql:")) {
+         properties.setProperty("ApplicationName", APPLICATION_NAME);
+         properties.setProperty("assumeMinServerVersion", "9.0");
+      } else if (jdbcUrl != null && jdbcUrl.startsWith("jdbc:oracle:thin:")) {
+         properties.setProperty("v$session.program", APPLICATION_NAME);
+      }
+      return properties;
+   }
 
    /** */
    private Connection createUserConnection( Properties properties ) throws SQLException

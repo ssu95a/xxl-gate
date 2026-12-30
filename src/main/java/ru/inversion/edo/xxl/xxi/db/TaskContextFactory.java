@@ -14,7 +14,7 @@ public class TaskContextFactory
     @Scope(ConfigurableBeanFactory.SCOPE_PROTOTYPE)
     public TaskContext taskContext()
     {
-        return config(new TaskContext());
+        return new TaskContext();
     }
 
    /**
@@ -28,13 +28,6 @@ public class TaskContextFactory
     */
     public TaskContext create( String login, String password )
     {
-        return config(new TaskContext( login, password, null ));
-    }
-
-    /** */
-    private static TaskContext config( TaskContext tc )
-    {
-        tc.assignAppTitle("xxl-gate");
-        return tc;
+        return new TaskContext( login, password, null );
     }
 }
