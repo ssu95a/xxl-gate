@@ -16,9 +16,11 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.StringJoiner;
@@ -32,6 +34,8 @@ public final class DogPrintService {
     private static final Logger LOG = LoggerFactory.getLogger(DogPrintService.class);
     private static final String OPERATION = "DogPrintService.print";
     private static final String DEFAULT_TEMPLATE = "DJ_015_49.dot";
+    private static final String BOOT_CLASS_LOADER = "org.springframework.boot.loader.launch.LaunchedClassLoader";
+    private static final String BOOT_PROPERTIES_LAUNCHER = "org.springframework.boot.loader.launch.PropertiesLauncher";
     private static final byte[] PDF_HEADER = {'%', 'P', 'D', 'F', '-'};
     private static final int RENDERER_LOG_LIMIT = 4_096;
 
@@ -130,8 +134,8 @@ public final class DogPrintService {
                 + ". Проверены путь из БД, каталог XXL и PATH процесса");
     }
 
-    private static String rendererClasspath(Path work) {
-        var classpath = new StringJoiner(File.pathSeparator).add(work.toString());
+    private static String rendererClasspath() {
+        var classpath = new StringJoiner(File.pathSeparator);
         // Рендерер запускается в отдельном каталоге. Разрешаем пути относительно рабочего каталога JVM XXL.
         String[] entries = System.getProperty("java.class.path").split(Pattern.quote(File.pathSeparator), -1);
         for (String entry : entries) {
@@ -146,21 +150,21 @@ public final class DogPrintService {
         Path pdf = work.resolve("contract.pdf");
         Path log = work.resolve("renderer.log");
 
-        String className = DogPrintRenderer.class.getName();
-        Path classFile = work.resolve(className.replace('.', '/') + ".class");
-        Files.createDirectories(classFile.getParent());
-        try (var source = DogPrintRenderer.class.getResourceAsStream("DogPrintRenderer.class")) {
-            if (source == null) {
-                throw new IOException("Класс рендерера PDF недоступен");
-            }
-            Files.copy(source, classFile);
-        }
-
         String javaName = System.getProperty("os.name").startsWith("Windows") ? "java.exe" : "java";
         Path java = Path.of(System.getProperty("java.home"), "bin", javaName);
-        Process child = new ProcessBuilder(java.toString(), "-Djava.awt.headless=true", "-Djava.io.tmpdir=" + work,
-                "-cp", rendererClasspath(work), className,
-                prepared.spool().toString(), prepared.charset().name(), template.toString(), pdf.toString())
+        var command = new ArrayList<>(List.of(java.toString(), "-Djava.awt.headless=true", "-Djava.io.tmpdir=" + work,
+                "-cp", rendererClasspath()));
+        Class<?> renderer = DogPrintRenderer.class;
+        String rendererClass = renderer.getName();
+        if (BOOT_CLASS_LOADER.equals(renderer.getClassLoader().getClass().getName())) {
+            // PropertiesLauncher получает класс рендерера из BOOT-INF/classes.
+            command.add("-Dloader.main=" + rendererClass);
+            command.add(BOOT_PROPERTIES_LAUNCHER);
+        } else {
+            command.add(rendererClass);
+        }
+        command.addAll(List.of(prepared.spool().toString(), prepared.charset().name(), template.toString(), pdf.toString()));
+        Process child = new ProcessBuilder(command)
                 .directory(work.toFile()).redirectErrorStream(true).redirectOutput(log.toFile()).start();
 
         try {
