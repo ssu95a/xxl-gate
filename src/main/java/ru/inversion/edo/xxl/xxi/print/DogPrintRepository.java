@@ -22,6 +22,8 @@ import ru.inversion.tc.TaskContext;
 
 /** Подготовка данных печати 700015 / 49 на Oracle-сессии вызывающей стороны. */
 public final class DogPrintRepository {
+    private static final URL DEFAULT_BINDINGS = DogPrintRepository.class.getResource("plsql/def.xml");
+    private static final TemplatePathSource NO_TEMPLATE_OVERRIDE = tc -> null;
     private static final long REPORT_TYPE_ID = 700015L;
     private static final long REPORT_ID = 49L;
     private static final int SSC_CODE = 0;
@@ -35,8 +37,16 @@ public final class DogPrintRepository {
     private final URL cursorXml;
     private final TemplatePathSource templatePathSource;
 
+    public DogPrintRepository() {
+        this(NO_TEMPLATE_OVERRIDE);
+    }
+
+    public DogPrintRepository(TemplatePathSource templatePathSource) {
+        this(DEFAULT_BINDINGS, DEFAULT_BINDINGS, DEFAULT_BINDINGS, templatePathSource);
+    }
+
     public DogPrintRepository(URL dogXml, URL configXml, URL cursorXml) {
-        this(dogXml, configXml, cursorXml, tc -> null);
+        this(dogXml, configXml, cursorXml, NO_TEMPLATE_OVERRIDE);
     }
 
     public DogPrintRepository(URL dogXml, URL configXml, URL cursorXml, TemplatePathSource templatePathSource) {

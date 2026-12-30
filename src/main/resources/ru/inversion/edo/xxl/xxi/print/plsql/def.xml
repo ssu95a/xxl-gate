@@ -1,0 +1,246 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<sql_expr_list>
+    <expression name="Calculate_Text_Dog" lang="PL/SQL">
+        <script><![CDATA[
+            DECLARE
+                vDogId NUMBER := :IDOGID;
+                vMakRep NUMBER;
+                DISABLECHANGEID VARCHAR2(10) := 'FALSE';
+            BEGIN
+                DELETE FROM DJ_TMP WHERE CTMPSESSID = UserEnv('SESSIONID');
+                :ERR := DJ_Report2.Fill_TableTemp_DataDog(vDogId, NULL);
+
+                DELETE FROM DJ_TEMP;
+                DJ_Value.FillTempPrcStav(vDogId);
+
+                vMakRep := dj_qd.Get_IMD2REP015(vDogId);
+                IF vMakRep IS NOT NULL THEN
+                    IF NOT odb_access_1.is_action(4063) THEN
+                        DISABLECHANGEID := 'TRUE';
+                    END IF;
+                END IF;
+
+                :REPORT_DISABLECHANGEID := DISABLECHANGEID;
+                :REPORTID := vMakRep;
+            END;]]>
+        </script>
+        <parameters>
+            <parameter name="IDOGID" mode="IN" sqlType="BIGINT" javaType="Integer" />
+            <parameter name="REPORTID" mode="OUT" sqlType="BIGINT" javaType="Long" />
+            <parameter name="ERR" mode="OUT" sqlType="VARCHAR" javaType="String" />
+            <parameter name="REPORT_DISABLECHANGEID" mode="OUT" sqlType="VARCHAR" javaType="String" />
+        </parameters>
+    </expression>
+
+    <expression name="initPrint" lang = "PL/SQL">
+        <script><![CDATA[
+DECLARE
+    ID_ReportType  INTEGER := :ID_Type;
+BEGIN
+    OPEN :ApReportType FOR
+        SELECT T.Report_Type_Name, D.Report_ID
+	    FROM AP_Report_Type T, AP_Report_Cat_Default D
+	    WHERE D.Report_Type_ID (+) = T.Report_Type_ID
+	        AND T.Report_Type_ID = ID_ReportType;
+
+    OPEN :ApListReportID FOR
+        SELECT REPORT_ID, REPORT_NAME
+	    FROM XAP_Report_Cat C
+	    WHERE C.Report_type_ID = ID_ReportType
+	    ORDER BY C.Report_ID;
+
+    OPEN :ApUserReportType FOR
+        SELECT report_id, generate_type, file_name, use_out_dir, use_setup, printer_id
+	    FROM AP_User_Report_Type
+	    WHERE user_id = SYS_CONTEXT ('B21','IDUsr')
+	        AND report_type_id = ID_ReportType;
+
+    OPEN :ApUserSetup FOR
+        SELECT generate_type, use_out_dir, use_setup, printer_id, use_office_type
+	    FROM AP_User_Setup
+	    WHERE user_id = SYS_CONTEXT ('B21','IDUsr');
+
+    :BankName := QTRN.Get_Bank_Name (:SscCode);
+    :OutBox := USERS_UTILITIES.Get_OutBox_Directory (iUSER_ID => SYS_CONTEXT ('B21', 'IDUsr'));
+END;]]></script>
+        <parameters>
+            <parameter name="ApReportType" mode="OUT" sqlType="REF_CURSOR" />
+            <parameter name="ApListReportID" mode="OUT" sqlType="REF_CURSOR" />
+            <parameter name="ApUserReportType" mode="OUT" sqlType="REF_CURSOR" />
+            <parameter name="ApUserSetup" mode="OUT" sqlType="REF_CURSOR" />
+            <parameter name="OutBox" mode="OUT" sqlType="VARCHAR" />
+            <parameter name="BankName" mode="OUT" sqlType="VARCHAR" />
+        </parameters>
+    </expression>
+
+    <expression name="QTRN.Q_LicInfo" lang = "PL/SQL">
+        <script><![CDATA[CALL QTRN.Q_LicInfo () INTO :LicInfo]]></script>
+        <parameters>
+            <parameter name="LicInfo" mode="OUT" sqlType="VARCHAR" javaType="String" />
+        </parameters>
+    </expression>
+
+    <expression name="AP_SERVER.GetReportConf" lang = "PL/SQL">
+        <script><![CDATA[
+DECLARE
+    cCharset    VARCHAR2 (30);
+    cEditParam  VARCHAR2 (1);
+BEGIN
+    AP_SERVER.GetReportConf ( iReportTypeID => :Report_Type_ID,
+                              iReportType   => :Report_ID,
+                              iViewer       => :Viewer_ID,
+                              cUfs          => :Report_Ufs,
+                              iCopies       => :Report_Copies,
+                              cEdit_Param   => cEditParam,
+                              cCharset      => cCharset,
+                              cReportFile   => :Report_File );
+    :Charset_Name := cCharset;
+    :Edit_Param := cEditParam;
+END;]]></script>
+        <parameters>
+            <parameter name="Viewer_ID" mode="OUT" sqlType="BIGINT" javaType="Long" />
+            <parameter name="Report_Ufs" mode="OUT" sqlType="VARCHAR" javaType="String" />
+            <parameter name="Report_Copies" mode="OUT" sqlType="BIGINT" javaType="Long" />
+            <parameter name="Edit_Param" mode="OUT" sqlType="VARCHAR" javaType="String" />
+            <parameter name="Charset_Name" mode="OUT" sqlType="VARCHAR" javaType="String" />
+            <parameter name="Report_File" mode="OUT" sqlType="VARCHAR" javaType="String" />
+        </parameters>
+    </expression>
+
+    <expression name="PREF.Get_PreferenceParam">
+        <script lang = "PL/SQL"><![CDATA[
+DECLARE
+    cKey  VARCHAR2 (250) := AP_SERVER.ParamPref (:Report_Type_ID, :Report_ID, :Param_Num);
+BEGIN
+    :val := PREF.Get_Preference (cKey);
+    :tabLastVal := PREF.Get_PreferenceTab (cKey);
+END;]]></script>
+        <parameters>
+            <parameter name="val" mode="OUT" sqlType="VARCHAR" />
+            <parameter name="tabLastVal" mode="OUT" sqlType="ARRAY" elementType="T_TAB_VARCHAR2_2000" />
+        </parameters>
+    </expression>
+
+    <expression name="AP_SERVER.CallMacro" lang = "PL/SQL">
+        <script><![CDATA[
+DECLARE
+    tabParam  AP_SERVER.T_ColumnValue := AP_SERVER.To_T_ColumnValue (:param);
+BEGIN
+    :val := AP_SERVER.CallMacro (:macro, tabParam);
+END;]]></script>
+        <parameters>
+            <parameter name="val" mode="OUT" sqlType="VARCHAR" javaType="String" />
+            <parameter name="param" mode="IN" sqlType="ARRAY" elementType="T_TAB_VARCHAR2_2000"/>
+        </parameters>
+    </expression>
+
+    <expression name="AP_SERVER.AuditReport" lang = "PL/SQL">
+        <script><![CDATA[
+DECLARE
+    tabParam  AP_SERVER.T_ColumnValue := AP_SERVER.To_T_ColumnValue (:param);
+    cNotice   VARCHAR2 (2000);
+BEGIN
+    AP_SERVER.AuditReport ( iReportType   => :Report_ID,
+                            iReportTypeID => :Report_Type_ID,
+                            tabParam      => tabParam );
+
+    IF AP_SERVER.HasNotice ( cNotice       => cNotice,
+                             iReportType   => :Report_ID,
+                             iReportTypeID => :Report_Type_ID,
+                             tabParam      => tabParam )
+    THEN
+       NULL;
+    END IF;
+
+    FOR r IN ( SELECT iParamNum, Report_Type_ID, Report_ID
+                   FROM AP_REPORT_CAT_PARAM
+                   WHERE Report_ID = :Report_ID
+                       AND Report_Type_ID = :Report_Type_ID
+                       AND Save = 'Y' )
+    LOOP
+        IF tabParam.Exists (r.iParamNum) THEN
+           AP_SERVER.SaveParamVal (AP_SERVER.ParamPref (r.Report_Type_ID, r.Report_ID, r.iParamNum), tabParam (r.iParamNum));
+        END IF;
+    END LOOP;
+
+    :notice := cNotice;
+END;]]></script>
+        <parameters>
+            <parameter name="param" mode="IN" sqlType="ARRAY" elementType="T_TAB_VARCHAR2_2000"/>
+            <parameter name="notice" mode="OUT" sqlType="VARCHAR"/>
+        </parameters>
+    </expression>
+
+    <expression name="AP_SERVER.InstallReport" lang="PL/SQL">
+        <script><![CDATA[
+BEGIN
+    AP_SERVER.InstallReport(iReportType   => :Report_ID,
+                            iReportTypeID => :Report_Type_ID,
+                            cReportSort   => :Report_Sort,
+                            tabParam      => :param);
+    OPEN :cursor_role FOR
+        SELECT CURSOR_NUM, USE_RESET, USE_RESUME
+          FROM AP_CURSOR_ROLE
+         WHERE Report_Type_Id = :Report_Type_ID AND Report_Id = :Report_ID
+         ORDER BY Cursor_Num;
+END;]]></script>
+        <parameters>
+            <parameter name="param" mode="IN" sqlType="ARRAY" elementType="T_TAB_VARCHAR2_2000"/>
+            <parameter name="cursor_role" mode="OUT" sqlType="REF_CURSOR"/>
+        </parameters>
+    </expression>
+
+    <expression name="AP_SERVER.GetNextPart" lang="PL/SQL">
+        <script><![CDATA[
+DECLARE
+    tab DBMS_SQL.Varchar2_Table;
+    val SYS.ODCIVarchar2List := SYS.ODCIVarchar2List();
+    idx_t PLS_INTEGER;
+    idx_v PLS_INTEGER := 1;
+    bOk BOOLEAN;
+BEGIN
+    bOk := AP_SERVER.GetNextPart(iPart         => :Part,
+                                 iParamCount   => :PCnt,
+                                 tColumnValues => tab);
+    val.Extend(tab.Count());
+    idx_t := tab.First();
+    WHILE idx_t IS NOT NULL LOOP
+        val(idx_v) := tab(idx_t);
+        idx_t := tab.Next(idx_t);
+        idx_v := idx_v + 1;
+    END LOOP;
+    :PVal := val;
+    :Ok := SYS.DIUTIL.bool_to_int(bOk);
+END;]]></script>
+        <parameters>
+            <parameter name="Part" mode="OUT" sqlType="INTEGER" javaType="Integer" />
+            <parameter name="PCnt" mode="OUT" sqlType="INTEGER" javaType="Integer" />
+            <parameter name="PVal" mode="OUT" sqlType="ARRAY" elementType="SYS.ODCIVARCHAR2LIST" logValue="off" />
+            <parameter name="Ok" mode="OUT" sqlType="INTEGER" javaType="Integer" />
+        </parameters>
+    </expression>
+
+    <expression name="AP_SERVER.GetClobVal" lang="PL/SQL">
+        <script><![CDATA[
+DECLARE
+    iStart INTEGER := :pfrom;
+    iMaxLen PLS_INTEGER := :buflen;
+BEGIN
+    AP_SERVER.GetClobVal(iStart  => iStart,
+                        iMaxLen => iMaxLen,
+                        cBuffer => :buffer,
+                        iCol    => :colnum);
+    :pfrom_ok := iStart;
+    :buflen_ok := iMaxLen;
+END;]]></script>
+        <parameters>
+            <parameter name="buffer" mode="OUT" sqlType="VARCHAR" javaType="String" logValue="off" />
+            <parameter name="pfrom_ok" mode="OUT" sqlType="INTEGER" javaType="Integer" />
+            <parameter name="buflen_ok" mode="OUT" sqlType="INTEGER" javaType="Integer" />
+        </parameters>
+    </expression>
+
+    <expression name="AP_SERVER.FreeResource" lang="PL/SQL">
+        <script><![CDATA[CALL AP_SERVER.FreeResource ()]]></script>
+    </expression>
+</sql_expr_list>

@@ -2,7 +2,6 @@ package ru.inversion.edo.xxl.mi.business.handlers;
 
 import lombok.RequiredArgsConstructor;
 import org.springframework.core.env.Environment;
-import org.springframework.core.io.ResourceLoader;
 import org.springframework.stereotype.Service;
 import ru.inversion.edo.xxl.error.Errors;
 import ru.inversion.edo.xxl.xxi.print.DogPrintRepository;
@@ -10,7 +9,6 @@ import ru.inversion.edo.xxl.xxi.print.DogPrintService;
 
 import java.io.IOException;
 import java.io.InputStream;
-import java.net.URL;
 import java.util.Map;
 import java.util.stream.IntStream;
 
@@ -25,7 +23,6 @@ public final class Mi0202ContractPdfService {
     private final Repository_202  repository;
     private final DogPrintService printer;
     private final Environment     environment;
-    private final ResourceLoader  resources;
 
     private final Object[] printLocks = IntStream.range(0, 32).mapToObj(index -> new Object()).toArray();
 
@@ -70,43 +67,21 @@ public final class Mi0202ContractPdfService {
         Map<String, Object> context
             = Map.of("inf_id", 202, "itm_id", itemId, "dog_id", contract.dogId(), "operation", OPERATION );
 
-        DogPrintRepository printRepository;
-
         int timeout;
 
         try {
-
             timeout = Integer.parseInt( environment.getProperty(PROPERTY_PREFIX + "timeout-seconds", "120") );
-
-            printRepository = new DogPrintRepository (
-                xmlResource("dog-xml"),
-                xmlResource("config-xml"),
-                xmlResource("cursor-xml"),
-                repository::readTemplatePath
-            );
-
-        } catch (IllegalArgumentException | IllegalStateException | IOException failure) {
+        } catch (NumberFormatException failure) {
             throw Errors.config("Некорректная конфигурация печати договора ВС 202", failure, context);
         }
 
+        var printRepository = new DogPrintRepository(repository::readTemplatePath);
         try (var pdf = printer.print(contract.dogId(), printRepository, timeout))
         {
             repository.saveContractPdf( itemId, contract, pdf.content(), pdf.size() );
         } catch (IOException failure) {
             throw Errors.payloadBuildFailed("Не удалось закрыть поток PDF договора ВС 202", failure, context);
         }
-    }
-
-    /** */
-    private URL xmlResource(String name) throws IOException
-    {
-        String location = environment.getRequiredProperty(PROPERTY_PREFIX + name);
-        var resource = resources.getResource(location);
-
-        if( !resource.exists() )
-            throw new IOException("XML печати не найден: " + resource.getDescription());
-
-        return resource.getURL();
     }
 
     /** */
