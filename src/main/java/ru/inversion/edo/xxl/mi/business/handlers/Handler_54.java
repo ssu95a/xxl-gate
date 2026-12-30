@@ -65,19 +65,24 @@ public class Handler_54 implements MiBusinessRequestHandler
 log.info("JSON:");
 log.info(signalJson);
 
-      final JsonNode signal;
+
+      final JsonNode a;
+
       try
       {
-         signal = objectMapper.reader().with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS).readTree(signalJson);
+         a = objectMapper.reader().with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS).readTree(signalJson);
       }
       catch (JsonProcessingException failure) {
          throw Errors.miBusinessPayloadBadFormat("Некорректный JSON сигнала ВС 54", failure, context );
       }
 
-      if( signal == null || !signal.isObject() )
-          throw Errors.miBusinessPayloadBadFormat("Payload ВС 54 должен быть JSON-объектом", context);
+      if( a == null || !a.isArray() || a.size() != 1 )
+          throw new IllegalStateException("Ожидался массив ВС 54 из одного элемента");
 
+      JsonNode signal = a.get(0);
 
+       if( signal == null || !signal.isObject() )
+           throw Errors.miBusinessPayloadBadFormat("Payload ВС 54 должен быть JSON-объектом", context);
 
       UUID sigId     = readUuid( signal, "sig_id", context);
       UUID sigTypeId = readUuid( signal, "sigtype_id", context);
@@ -93,7 +98,7 @@ log.info(signalJson);
                failure, Attrs.create(context).put("payload_field", "sig_dt").toMap());
       }
 
-      return repository.applySignalReceived(request, sigTypeId, sigId, sigDt, signalJson);
+      return repository.applySignalReceived( request, sigTypeId, sigId, sigDt, signalJson );
    }
 
    /** */

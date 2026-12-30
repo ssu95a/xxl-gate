@@ -2,6 +2,9 @@ package ru.inversion.edo.xxl.xxi.db;
 
 import ru.inversion.db.session.xxi.PGPseudoConnector;
 import ru.inversion.db.session.xxi.XxiConnector;
+import ru.inversion.utils.Checks;
+import ru.inversion.utils.S;
+import ru.inversion.utils.security.PasswordMaker;
 
 import javax.sql.DataSource;
 import java.io.PrintWriter;
@@ -17,20 +20,21 @@ import java.util.logging.Logger;
 
 public final class XxiDataSource implements DataSource
 {
+   static final String PG_CALL_MODE_PROPERTY = "escapeSyntaxCallMode";
+
+   private static final String APPLICATION_NAME = "xxl-gate";
+
    private final DataSource delegate;
    private final DataSource authDataSource;
+
    private final String jdbcUrl;
 
    /** */
    public XxiDataSource( DataSource delegate, DataSource authDataSource, String jdbcUrl )
    {
-      this.delegate       = Objects.requireNonNull( delegate, "delegate" );
-      this.authDataSource = Objects.requireNonNull( authDataSource, "authDataSource" );
-
-      if( jdbcUrl == null || jdbcUrl.isBlank() )
-          throw new IllegalArgumentException( "jdbcUrl is empty" );
-
-      this.jdbcUrl = jdbcUrl;
+      this.delegate       = Checks.Require.object( delegate, "delegate" );
+      this.authDataSource = Checks.Require.object( authDataSource, "authDataSource" );
+      this.jdbcUrl        = Checks.Require.text(jdbcUrl, "jdbcUrl" );
    }
 
    /** Штатное соединение XXL через Hikari. */
@@ -45,7 +49,7 @@ public final class XxiDataSource implements DataSource
    @Override
    public Connection getConnection( String username, String password ) throws SQLException
    {
-      if( username == null || username.isBlank() )
+      if( S.isNullOrEmpty(username) )
           throw new SQLException( "XXI username is empty" );
 
       if( password == null )
@@ -68,15 +72,15 @@ public final class XxiDataSource implements DataSource
          databaseAuthentication = authenticate( technicalConnection, requested, properties );
       }
 
+      properties.putAll( connectionProperties(jdbcUrl) );
+
       properties.setProperty( "user",     databaseAuthentication.getUserName() );
       properties.setProperty( "password", String.valueOf( databaseAuthentication.getPassword() ) );
 
-      try
-      {
+      try {
          return createUserConnection(properties);
       }
-      finally
-      {
+      finally {
          properties.remove("password");
          properties.remove("user");
       }
@@ -84,21 +88,44 @@ public final class XxiDataSource implements DataSource
 
 
    /** */
-   private PasswordAuthentication authenticate( Connection techConnection, PasswordAuthentication authentication, Properties properties )
-           throws SQLException
+   private PasswordAuthentication authenticate (
+      Connection techConnection, PasswordAuthentication authentication, Properties properties
+   )
+      throws SQLException
    {
-      String productName = techConnection.getMetaData().getDatabaseProductName();
-      String normalizedProductName = productName == null ? "" : productName.toLowerCase(Locale.ROOT);
+      String productName           = techConnection.getMetaData().getDatabaseProductName();
+      String normalizedProductName = productName == null ? S.EMPTY_STRING : productName.toLowerCase(Locale.ROOT);
 
       if( normalizedProductName.contains("postgresql") )
-         return PGPseudoConnector.serverSideLogin( techConnection, authentication, properties );
+          return PGPseudoConnector.serverSideLogin( techConnection, authentication, properties );
 
       if( normalizedProductName.contains("oracle") )
-         return XxiConnector.serverSideLogin( techConnection, authentication, properties );
+          return XxiConnector.serverSideLogin( techConnection, authentication, properties );
 
       throw new SQLException( "Unsupported XXI database product: " + productName );
    }
 
+   /** Свойства драйвера при открытии физического JDBC-соединения. */
+   static Properties connectionProperties(String jdbcUrl)
+   {
+      var properties = new Properties();
+
+      if( jdbcUrl != null )
+      {
+         if( jdbcUrl.startsWith("jdbc:postgresql:") )
+         {
+            properties.setProperty("ApplicationName", APPLICATION_NAME);
+            properties.setProperty("assumeMinServerVersion", "9.0");
+            properties.setProperty(PG_CALL_MODE_PROPERTY, "callIfNoReturn");
+         }
+         else if( jdbcUrl.startsWith("jdbc:oracle:thin:") )
+         {
+            properties.setProperty("v$session.program", APPLICATION_NAME );
+         }
+      }
+
+      return properties;
+   }
 
    /** */
    private Connection createUserConnection( Properties properties ) throws SQLException

@@ -8,6 +8,7 @@ import ru.inversion.edo.xxl.mi.internal.InternalRequest;
 import ru.inversion.edo.xxl.mi.internal.InternalRequestHandler;
 import ru.inversion.edo.xxl.mi.internal.InternalResult;
 import ru.inversion.utils.Pair;
+import ru.inversion.utils.S;
 import ru.inversion.utils.Triplet;
 import ru.inversion.utils.U;
 import ru.inversion.utils.converter.TypeConverter;
@@ -51,23 +52,27 @@ public class LicensesCheckHandler implements InternalRequestHandler {
       final Set<Integer> availableLicenses = dataHandler.availableLicenses();
 
       if( availableLicenses.contains(licId) )
-          return InternalResult.ok(U.toMap("LICENSE_ID", licId) );
+          return InternalResult.ok( U.toMap("RESULT", true) );
 
       final Triplet<Boolean,String,String> t = repo.checkLic(licId);
 
       if( t.first ) {
          availableLicenses.add(licId);
-         return InternalResult.ok( U.toMap("LICENSE_ID", licId ) );
+         return InternalResult.ok( U.toMap("RESULT", true ) );
       }
-      else
-         return InternalResult.error( t.second, t.third, U.toMap("LICENSE_ID", licId ) );
+      else {
+         return InternalResult.ok( U.toMap("RESULT", false) );
+         //return InternalResult.error(t.second, t.third, U.toMap("LICENSE_ID", licId));
+      }
    }
 
    /** */
    @Override
-   public InternalResult handle( InternalRequest request ) {
-      String queryType = request.queryType();
-      String normalizedType = queryType == null ? "" : queryType.trim().toUpperCase(Locale.ROOT);
+   public InternalResult handle( InternalRequest request )
+   {
+      String queryType      = request.queryType();
+      String normalizedType = queryType == null ? S.EMPTY_STRING : queryType.trim().toUpperCase(Locale.ROOT);
+
       return switch (normalizedType) {
          case "LICENSES_LIST" -> getAvailableLicenses(request);
          case "LICENSE_CHECK" -> checkLicense(request);

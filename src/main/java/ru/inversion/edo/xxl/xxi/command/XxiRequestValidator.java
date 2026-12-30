@@ -157,7 +157,7 @@ public class XxiRequestValidator {
 
    /**
     * Разбирает timestamp, сформированный XXI.
-    * <pg>
+    * <p>
     * Package-private для unit-теста и повторного использования внутри пакета.
     */
    OffsetDateTime parseTimestamp( XXLRequest request )

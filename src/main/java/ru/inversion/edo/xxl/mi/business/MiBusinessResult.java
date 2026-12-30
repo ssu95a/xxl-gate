@@ -29,6 +29,7 @@ public record MiBusinessResult(
 {
    public static final String CATEGORY_SUCCESS = "SUCCESS";
    public static final String CATEGORY_ERROR   = "ERROR";
+   private static final String CATEGORY_BUSINESS_REJECTED = "BUSINESS_REJECTED";
 
    public static final String CODE_SUCCESS =
            "BUSINESS_REQUEST_COMPLETED";
@@ -55,6 +56,11 @@ public record MiBusinessResult(
    public boolean success()
    {
       return CATEGORY_SUCCESS.equals(responseCategory);
+   }
+
+   public boolean businessRejected()
+   {
+      return CATEGORY_BUSINESS_REJECTED.equals(responseCategory);
    }
 
    @Override
@@ -115,6 +121,13 @@ public record MiBusinessResult(
    public static MiBusinessResult error(UUID originalRequestId, String responseCode, String responseInfo, Map<String, Object> attributes )
    {
       return new MiBusinessResult( originalRequestId, responseCode, CATEGORY_ERROR, responseInfo, null, attributes );
+   }
+
+   public static MiBusinessResult businessRejected(UUID originalRequestId, String responseCode,
+                                                    String responseInfo, Map<String, Object> attributes)
+   {
+      return new MiBusinessResult(originalRequestId, responseCode, CATEGORY_BUSINESS_REJECTED,
+            responseInfo, null, attributes);
    }
 
    private static Map<String, Object> immutableMap( Map<String, Object> source )

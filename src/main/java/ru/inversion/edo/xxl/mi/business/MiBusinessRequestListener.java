@@ -70,6 +70,12 @@ public class MiBusinessRequestListener
             return;
          }
 
+         if( response.businessRejected() )
+         {
+            log.info( "MI business rejection response already published: {}", responseInfo );
+            return;
+         }
+
          if( shouldRetry(response) )
          {
             log.warn( "MI business request retry: {}", responseInfo );
