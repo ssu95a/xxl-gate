@@ -90,7 +90,7 @@ public final class MiBusinessRequestDispatcher
             );
          }
 
-         if (response.success())
+         if (response.success() || response.businessRejected())
             return response;
 
          return MiBusinessResult.error(response.originalRequestId(), response.responseCode(), response.responseInfo(),
