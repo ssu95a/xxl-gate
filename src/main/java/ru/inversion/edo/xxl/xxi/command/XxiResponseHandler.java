@@ -4,6 +4,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import ru.inversion.edo.xxl.error.Errors;
 import ru.inversion.edo.xxl.transport.MiPublisher;
+import ru.inversion.edo.xxl.xxi.command.response.XxiResponsePreprocessorFactory;
 import ru.inversion.edo.xxl.xxi.protocol.XXLRequest;
 import ru.inversion.edo.xxl.xxi.protocol.XXLResponse;
 import ru.inversion.edo.xxl.xxi.repo.*;
@@ -29,6 +30,7 @@ public class XxiResponseHandler
    private final ReqRepository reqRepository;
    private final InfRepository infRepository;
    private final MiPublisher   miPublisher;
+   private final XxiResponsePreprocessorFactory preprocessorFactory;
 
 
    /** */
@@ -138,7 +140,7 @@ public class XxiResponseHandler
       //  Payload читаем только здесь
       String payload = rspRepository.getPayload( rsp.getResponseId() );
 
-      XxlMiEnvelope envelope =
+      XxlMiEnvelope.Builder envelope =
               XxlMiEnvelope.businessResponse()
                       .infNamespace(inf.getNamespace())
                       .ids(ids -> ids
@@ -153,13 +155,19 @@ public class XxiResponseHandler
                       .source(source -> source
                            .name(XxlMiEnvelope.DEFAULT_SOURCE_NAME)
                            .module("business-response")
-                      )
-                      .payload(p -> p.json(payload))
-                      .build();
+                      );
+
+      preprocessorFactory.findByInfId(req.getInfId())
+            .flatMap(preprocessor -> preprocessor.prepare(rsp, payload))
+            .ifPresentOrElse(prepared -> {
+               var body = prepared.payload();
+               envelope.headers(h -> h.putAll(prepared.headers()))
+                     .payload(p -> p.contentType(body.mediaType()).data(body.data()).dataSize(body.dataSize()));
+            }, () -> envelope.payload(p -> p.json(payload)));
 
       MiPublishReceipt receipt =
               Objects.requireNonNull(
-                      miPublisher.publishAsync(envelope),
+                      miPublisher.publishAsync(envelope.build()),
                       "MI publisher returned null receipt"
               );
 
@@ -200,4 +208,5 @@ public class XxiResponseHandler
           .parameter("itm_id", rsp.getItemId() )
       .build();
    }
+
 }
