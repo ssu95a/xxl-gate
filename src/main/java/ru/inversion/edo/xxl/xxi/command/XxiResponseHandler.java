@@ -141,35 +141,38 @@ public class XxiResponseHandler
       String payload = rspRepository.getPayload( rsp.getResponseId() );
 
       XxlMiEnvelope.Builder envelope =
-              XxlMiEnvelope.businessResponse()
-                      .infNamespace(inf.getNamespace())
-                      .ids(ids -> ids
-                              .externalRequestUuid(rsp.getResponseUuid())
-                              .messageId(rsp.getResponseUuid())
-                              .originalRequestUuid(req.getOriginalRequestUuid())
-                              .correlationId(req.getCorrelationId())
-                              .reqId(req.getRequestId())
-                              .infId(req.getInfId(), inf.getWspId())
-                              .callUuid(request.getCallUuid())
-                      )
-                      .source(source -> source
-                           .name(XxlMiEnvelope.DEFAULT_SOURCE_NAME)
-                           .module("business-response")
-                      );
+        XxlMiEnvelope.businessResponse()
+          .infNamespace(inf.getNamespace())
+          .ids(ids -> ids
+            .externalRequestUuid(rsp.getResponseUuid())
+            .messageId(rsp.getResponseUuid())
+            .originalRequestUuid(req.getOriginalRequestUuid())
+            .correlationId(req.getCorrelationId())
+            .reqId(req.getRequestId())
+            .infId(req.getInfId(), inf.getWspId())
+            .callUuid(request.getCallUuid())
+          )
+          .source(source -> source
+            .name(XxlMiEnvelope.DEFAULT_SOURCE_NAME)
+            .module("business-response")
+          );
 
-      preprocessorFactory.findByInfId(req.getInfId())
-            .flatMap(preprocessor -> preprocessor.prepare(rsp, payload))
-            .ifPresentOrElse(prepared -> {
+      preprocessorFactory
+         .findByInfId( req.getInfId() )
+            .flatMap ( preprocessor -> preprocessor.prepare(rsp, payload) )
+            .ifPresentOrElse( prepared -> {
                var body = prepared.payload();
-               envelope.headers(h -> h.putAll(prepared.headers()))
-                     .payload(p -> p.contentType(body.mediaType()).data(body.data()).dataSize(body.dataSize()));
-            }, () -> envelope.payload(p -> p.json(payload)));
-
-      MiPublishReceipt receipt =
-              Objects.requireNonNull(
-                      miPublisher.publishAsync(envelope.build()),
-                      "MI publisher returned null receipt"
+               envelope.headers( h -> h.putAll(prepared.headers()) )
+                       .payload( p -> p.contentType(body.mediaType()).data(body.data()).dataSize(body.dataSize())
               );
+            },
+            () -> envelope.payload( p -> p.json(payload) )
+      );
+
+      MiPublishReceipt receipt = Objects.requireNonNull (
+         miPublisher.publishAsync(envelope.build()),
+         "MI publisher returned null receipt"
+      );
 
 
        // Только после успешной публикации.
