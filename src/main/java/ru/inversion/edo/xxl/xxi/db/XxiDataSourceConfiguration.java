@@ -15,15 +15,12 @@ import ru.inversion.utils.security.PasswordAuthenticationCleaner;
 import javax.sql.DataSource;
 import java.net.PasswordAuthentication;
 import java.util.Objects;
-import java.util.regex.Pattern;
+import java.util.StringJoiner;
 
 @Configuration(proxyBeanMethods = false)
 @EnableConfigurationProperties(DataSourceProperties.class)
 public class XxiDataSourceConfiguration
 {
-   private static final String PG_CALL_MODE = "escapeSyntaxCallMode=callIfNoReturn";
-   private static final Pattern PG_CALL_MODE_PARAMETER = Pattern.compile("(^|&)escapeSyntaxCallMode(?:=[^&]*)?(?=&|$)");
-
    /** Штатный Hikari-пул  */
    @Bean(name = "xxiHikariDataSource", destroyMethod = "close")
    @ConfigurationProperties("spring.datasource.hikari")
@@ -49,10 +46,10 @@ public class XxiDataSourceConfiguration
       try( PasswordAuthenticationCleaner ignored = new PasswordAuthenticationCleaner(authentication) )
       {
          DriverManagerDataSource dataSource = new DriverManagerDataSource();
-         String url = withPostgresCallMode(properties.determineUrl());
+         String url = withoutPostgresCallMode(properties.determineUrl());
 
          dataSource.setUrl(url);
-         dataSource.setConnectionProperties(XxiDataSource.applicationProperties(url));
+         dataSource.setConnectionProperties(XxiDataSource.connectionProperties(url));
          dataSource.setDriverClassName( properties.determineDriverClassName() );
          dataSource.setUsername( authentication.getUserName() );
          dataSource.setPassword( String.valueOf(authentication.getPassword()) );
@@ -80,30 +77,31 @@ public class XxiDataSourceConfiguration
    )
    {
       String poolUrl = delegate.getJdbcUrl();
-      String effectiveUrl = withPostgresCallMode(poolUrl);
+      String effectiveUrl = withoutPostgresCallMode(poolUrl);
       if (!Objects.equals(poolUrl, effectiveUrl))
          delegate.setJdbcUrl(effectiveUrl);
-      delegate.getDataSourceProperties().putAll(XxiDataSource.applicationProperties(effectiveUrl));
+      delegate.getDataSourceProperties().putAll(XxiDataSource.connectionProperties(effectiveUrl));
 
-      return new XxiDataSource( delegate, authDataSource, withPostgresCallMode(properties.determineUrl()) );
+      return new XxiDataSource( delegate, authDataSource, withoutPostgresCallMode(properties.determineUrl()) );
    }
 
-   /** JDBC-вызовы процедур PG через {call ...} должны превращаться в CALL. */
-   private static String withPostgresCallMode(String url)
+   /** Убирает старую настройку режима CALL из URL, у которого в pgJDBC приоритет над Properties. */
+   private static String withoutPostgresCallMode(String url)
    {
       if (url == null || !url.startsWith("jdbc:postgresql:"))
          return url;
 
       int queryStart = url.indexOf('?');
       if (queryStart < 0)
-         return url + "?" + PG_CALL_MODE;
+         return url;
 
-      String query = url.substring(queryStart + 1);
-      var existing = PG_CALL_MODE_PARAMETER.matcher(query);
-      if (existing.find())
-         return url.substring(0, queryStart + 1) + existing.replaceAll("$1" + PG_CALL_MODE);
+      String key = XxiDataSource.PG_CALL_MODE_PROPERTY;
+      var retained = new StringJoiner("&");
+      for (String parameter : url.substring(queryStart + 1).split("&")) {
+         if (!parameter.isEmpty() && !parameter.equals(key) && !parameter.startsWith(key + "="))
+            retained.add(parameter);
+      }
 
-      String separator = query.isEmpty() || query.endsWith("&") ? "" : "&";
-      return url + separator + PG_CALL_MODE;
+      return retained.length() == 0 ? url.substring(0, queryStart) : url.substring(0, queryStart + 1) + retained;
    }
 }

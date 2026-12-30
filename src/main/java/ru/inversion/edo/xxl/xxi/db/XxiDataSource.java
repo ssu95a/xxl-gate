@@ -17,6 +17,7 @@ import java.util.logging.Logger;
 
 public final class XxiDataSource implements DataSource
 {
+   static final String PG_CALL_MODE_PROPERTY = "escapeSyntaxCallMode";
    private static final String APPLICATION_NAME = "xxl-gate";
 
    private final DataSource delegate;
@@ -70,7 +71,7 @@ public final class XxiDataSource implements DataSource
          databaseAuthentication = authenticate( technicalConnection, requested, properties );
       }
 
-      properties.putAll(applicationProperties(jdbcUrl));
+      properties.putAll(connectionProperties(jdbcUrl));
       properties.setProperty( "user",     databaseAuthentication.getUserName() );
       properties.setProperty( "password", String.valueOf( databaseAuthentication.getPassword() ) );
 
@@ -103,13 +104,14 @@ public final class XxiDataSource implements DataSource
    }
 
 
-   /** Метка приложения передаётся при открытии физического JDBC-соединения. */
-   static Properties applicationProperties(String jdbcUrl)
+   /** Свойства драйвера при открытии физического JDBC-соединения. */
+   static Properties connectionProperties(String jdbcUrl)
    {
       var properties = new Properties();
       if (jdbcUrl != null && jdbcUrl.startsWith("jdbc:postgresql:")) {
          properties.setProperty("ApplicationName", APPLICATION_NAME);
          properties.setProperty("assumeMinServerVersion", "9.0");
+         properties.setProperty(PG_CALL_MODE_PROPERTY, "callIfNoReturn");
       } else if (jdbcUrl != null && jdbcUrl.startsWith("jdbc:oracle:thin:")) {
          properties.setProperty("v$session.program", APPLICATION_NAME);
       }
