@@ -21,8 +21,8 @@ import java.util.Comparator;
 import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
+import java.util.StringJoiner;
 import java.util.concurrent.TimeUnit;
-import java.util.jar.JarFile;
 import java.util.regex.Pattern;
 
 /** Печать договора по DOG_ID. Oracle-сессия закрывается до запуска рендерера. */
@@ -31,6 +31,7 @@ import java.util.regex.Pattern;
 public final class DogPrintService {
     private static final Logger LOG = LoggerFactory.getLogger(DogPrintService.class);
     private static final String OPERATION = "DogPrintService.print";
+    private static final String DEFAULT_TEMPLATE = "DJ_015_49.dot";
     private static final byte[] PDF_HEADER = {'%', 'P', 'D', 'F', '-'};
     private static final int RENDERER_LOG_LIMIT = 4_096;
 
@@ -72,7 +73,7 @@ public final class DogPrintService {
         }
     }
 
-    private static Set<Path> printSearchDirectories() {
+    private static Set<Path> templateSearchDirectories() {
         var directories = new LinkedHashSet<Path>();
         directories.add(new ApplicationHome(DogPrintService.class).getDir().toPath().toAbsolutePath());
 
@@ -89,23 +90,23 @@ public final class DogPrintService {
                         directories.add(entry);
                     }
                 } catch (InvalidPathException invalidEntry) {
-                    LOG.debug("Некорректный каталог PATH при поиске файлов печати", invalidEntry);
+                    LOG.debug("Некорректный каталог PATH при поиске шаблона печати", invalidEntry);
                 }
             }
         }
         return directories;
     }
 
-    private static Path findPrintFile(String databasePath, PrintFile file, Set<Path> directories) throws IOException {
+    private static Path findTemplate(String databasePath, Set<Path> directories) throws IOException {
         Path configured;
         try {
-            configured = Path.of(databasePath == null || databasePath.isBlank() ? file.defaultName : databasePath);
+            configured = Path.of(databasePath == null || databasePath.isBlank() ? DEFAULT_TEMPLATE : databasePath);
         } catch (InvalidPathException failure) {
-            throw new IOException("Некорректный путь к файлу печати из БД: " + databasePath, failure);
+            throw new IOException("Некорректный путь к шаблону печати из БД: " + databasePath, failure);
         }
         Path name = configured.getFileName();
         if (name == null || name.toString().equals(".") || name.toString().equals("..")) {
-            throw new IOException("В пути файла печати отсутствует имя файла: " + configured);
+            throw new IOException("В пути шаблона печати отсутствует имя файла: " + configured);
         }
 
         var candidates = new LinkedHashSet<Path>();
@@ -116,42 +117,32 @@ public final class DogPrintService {
             candidates.add(directory.resolve(name));
         }
 
-        var notFound = new IOException("Не найден подходящий файл печати " + configured
-                + ". Проверены путь из БД, каталог XXL и PATH процесса");
         for (Path candidate : candidates) {
             if (!Files.isRegularFile(candidate) || !Files.isReadable(candidate)) {
                 continue;
             }
-            try {
-                if (file == PrintFile.REPORT_JAR) {
-                    verifyReportJar(candidate);
-                }
-                if (configured.isAbsolute() && !candidate.equals(configured)) {
-                    LOG.warn("Файл печати по пути из БД недоступен: {}. Используется {}", configured, candidate);
-                }
-                return candidate;
-            } catch (IOException invalidFile) {
-                notFound.addSuppressed(invalidFile);
+            if (configured.isAbsolute() && !candidate.equals(configured)) {
+                LOG.warn("Шаблон печати по пути из БД недоступен: {}. Используется {}", configured, candidate);
             }
+            return candidate;
         }
-        throw notFound;
+        throw new IOException("Не найден шаблон печати " + configured
+                + ". Проверены путь из БД, каталог XXL и PATH процесса");
     }
 
-    private static void verifyReportJar(Path candidate) throws IOException {
-        try (var jar = new JarFile(candidate.toFile())) {
-            if (jar.getJarEntry("ru/inversion/altreports/ReportBuilder.class") == null
-                    || jar.getJarEntry("com/spire/doc/Document.class") == null
-                    || jar.getJarEntry("com/spire/doc/FileFormat.class") == null) {
-                throw new IOException("В архиве отсутствуют классы печати: " + candidate);
-            }
+    private static String rendererClasspath(Path work) {
+        var classpath = new StringJoiner(File.pathSeparator).add(work.toString());
+        // Рендерер запускается в отдельном каталоге. Разрешаем пути относительно рабочего каталога JVM XXL.
+        String[] entries = System.getProperty("java.class.path").split(Pattern.quote(File.pathSeparator), -1);
+        for (String entry : entries) {
+            classpath.add(Path.of(entry).toAbsolutePath().toString());
         }
+        return classpath.toString();
     }
 
     private static byte[] renderInChild(DogPrintRepository.PreparedPrint prepared, Path work, int timeoutSeconds)
             throws IOException, InterruptedException {
-        Set<Path> directories = printSearchDirectories();
-        Path template = findPrintFile(prepared.templateName(), PrintFile.TEMPLATE, directories);
-        Path engine = findPrintFile(prepared.reportJarPath(), PrintFile.REPORT_JAR, directories);
+        Path template = findTemplate(prepared.templateName(), templateSearchDirectories());
         Path pdf = work.resolve("contract.pdf");
         Path log = work.resolve("renderer.log");
 
@@ -168,7 +159,7 @@ public final class DogPrintService {
         String javaName = System.getProperty("os.name").startsWith("Windows") ? "java.exe" : "java";
         Path java = Path.of(System.getProperty("java.home"), "bin", javaName);
         Process child = new ProcessBuilder(java.toString(), "-Djava.awt.headless=true", "-Djava.io.tmpdir=" + work,
-                "-cp", work + File.pathSeparator + engine, className,
+                "-cp", rendererClasspath(work), className,
                 prepared.spool().toString(), prepared.charset().name(), template.toString(), pdf.toString())
                 .directory(work.toFile()).redirectErrorStream(true).redirectOutput(log.toFile()).start();
 
@@ -213,17 +204,6 @@ public final class DogPrintService {
             }
         } catch (IOException failure) {
             LOG.warn("Не удалось очистить рабочий каталог печати договора: dog_id={}", dogId, failure);
-        }
-    }
-
-    private enum PrintFile {
-        TEMPLATE("DJ_015_49.dot"),
-        REPORT_JAR("ap_report.jar");
-
-        private final String defaultName;
-
-        PrintFile(String defaultName) {
-            this.defaultName = defaultName;
         }
     }
 

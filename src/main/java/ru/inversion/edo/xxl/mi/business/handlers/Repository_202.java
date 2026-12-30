@@ -3,7 +3,6 @@ package ru.inversion.edo.xxl.mi.business.handlers;
 import org.springframework.stereotype.Repository;
 import ru.inversion.edo.xxl.mi.business.AbstractMiBusinessRepository;
 import ru.inversion.edo.xxl.xxi.db.XxiRepositoryExecutor;
-import ru.inversion.edo.xxl.xxi.print.DogPrintRepository.PrintPaths;
 import ru.inversion.tc.TaskContext;
 
 import java.io.ByteArrayInputStream;
@@ -47,7 +46,6 @@ public class Repository_202 extends AbstractMiBusinessRepository {
          """;
 
    private static final String TEMPLATE_PATH_PROPERTY = "MI_0202_AGR_TEXT_TEMPLATE_PATH";
-   private static final String REPORT_JAR_PATH_PROPERTY = "MI_0202_AGR_TEXT_REPORT_JAR_PATH";
 
    protected Repository_202(XxiRepositoryExecutor db ) {
       super(db);
@@ -144,21 +142,19 @@ public class Repository_202 extends AbstractMiBusinessRepository {
 
    record ContractPdf(long reqId, long dogId, boolean created, InputStream content) {}
 
-   /** Читает настройки файлов печати ВС 202 на сессии подготовки договора. */
-   PrintPaths readPrintPaths(TaskContext tc) throws SQLException
+   /** Читает путь к шаблону ВС 202 на сессии подготовки договора. */
+   String readTemplatePath(TaskContext tc) throws SQLException
    {
       try (var query = tc.getConnection().prepareStatement("""
-            SELECT MI_Prp.get_Inf_Property(202, ?, NULL),
-                   MI_Prp.get_Inf_Property(202, ?, NULL)
+            SELECT MI_Prp.get_Inf_Property(202, ?, NULL)
               FROM dual
             """)) {
          query.setString(1, TEMPLATE_PATH_PROPERTY);
-         query.setString(2, REPORT_JAR_PATH_PROPERTY);
          try (var rows = query.executeQuery()) {
             if (!rows.next()) {
-               throw new SQLException("Не удалось прочитать пути файлов печати ВС 202 из MI_Prp");
+               throw new SQLException("Не удалось прочитать путь к шаблону ВС 202 из MI_Prp");
             }
-            return new PrintPaths(rows.getString(1), rows.getString(2));
+            return rows.getString(1);
          }
       }
    }

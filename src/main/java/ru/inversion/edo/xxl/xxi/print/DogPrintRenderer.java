@@ -11,7 +11,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.function.IntConsumer;
 
-/** Точка входа дочерней JVM. Печатный JAR загружается только в этом процессе. */
+/** Точка входа дочерней JVM. Классы печати загружаются из переданного classpath. */
 public final class DogPrintRenderer {
     private DogPrintRenderer() {}
 

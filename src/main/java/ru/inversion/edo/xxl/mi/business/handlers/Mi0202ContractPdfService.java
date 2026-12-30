@@ -82,7 +82,7 @@ public final class Mi0202ContractPdfService {
                 xmlResource("dog-xml"),
                 xmlResource("config-xml"),
                 xmlResource("cursor-xml"),
-                repository::readPrintPaths
+                repository::readTemplatePath
             );
 
         } catch (IllegalArgumentException | IllegalStateException | IOException failure) {

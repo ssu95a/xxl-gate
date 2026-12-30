@@ -33,17 +33,17 @@ public final class DogPrintRepository {
     private final URL dogXml;
     private final URL configXml;
     private final URL cursorXml;
-    private final PrintPathSource printPathSource;
+    private final TemplatePathSource templatePathSource;
 
     public DogPrintRepository(URL dogXml, URL configXml, URL cursorXml) {
-        this(dogXml, configXml, cursorXml, tc -> new PrintPaths(null, null));
+        this(dogXml, configXml, cursorXml, tc -> null);
     }
 
-    public DogPrintRepository(URL dogXml, URL configXml, URL cursorXml, PrintPathSource printPathSource) {
+    public DogPrintRepository(URL dogXml, URL configXml, URL cursorXml, TemplatePathSource templatePathSource) {
         this.dogXml = Objects.requireNonNull(dogXml, "dogXml");
         this.configXml = Objects.requireNonNull(configXml, "configXml");
         this.cursorXml = Objects.requireNonNull(cursorXml, "cursorXml");
-        this.printPathSource = Objects.requireNonNull(printPathSource, "printPathSource");
+        this.templatePathSource = Objects.requireNonNull(templatePathSource, "templatePathSource");
     }
 
     /** Путь spool должен быть свободным. Вызывающая сторона владеет сессией и рабочим каталогом. */
@@ -55,8 +55,7 @@ public final class DogPrintRepository {
         calculate(tc, dogId);
         checkReportAccess(tc);
         ReportConfig config = readConfig(tc);
-        PrintPaths paths = printPathSource.read(tc);
-        String template = paths.template();
+        String template = templatePathSource.read(tc);
         if (template == null || template.isBlank()) {
             template = config.template();
         }
@@ -68,7 +67,7 @@ public final class DogPrintRepository {
             writeSpool(tc, spool, config.charset(), cursors);
         }
 
-        return new PreparedPrint(spool, template, config.charset(), paths.reportJar());
+        return new PreparedPrint(spool, template, config.charset());
     }
 
     private void calculate(TaskContext tc, long dogId) throws Exception {
@@ -320,16 +319,14 @@ public final class DogPrintRepository {
         return SQLCallBuilder.NEW(tc).url(xml).name(name).build();
     }
 
-    public record PreparedPrint(Path spool, String templateName, Charset charset, String reportJarPath) {}
+    public record PreparedPrint(Path spool, String templateName, Charset charset) {}
 
     private record ReportConfig(String template, Charset charset) {}
 
-    public record PrintPaths(String template, String reportJar) {}
-
-    /** Читает переопределения путей на той же сессии, на которой формируется spool. */
+    /** Читает путь к шаблону на той же сессии, на которой формируется spool. */
     @FunctionalInterface
-    public interface PrintPathSource {
-        PrintPaths read(TaskContext tc) throws SQLException;
+    public interface TemplatePathSource {
+        String read(TaskContext tc) throws SQLException;
     }
 
     private record CatalogParam(int number, String defaultValue, boolean saved) {}
