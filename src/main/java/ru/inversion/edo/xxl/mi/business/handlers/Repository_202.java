@@ -21,15 +21,16 @@ import java.util.UUID;
 public class Repository_202 extends AbstractMiBusinessRepository {
 
    private static final URL DEF_XML = Repository_202.class.getResource("plsql/def.xml");
-   private static final DateTimeFormatter ORACLE_REQUEST_TIME =
-         DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm:ss.SSSSSSSSS xxx", Locale.ROOT);
-   private static final String DEPOSIT_PRINT_SQL = """
-         SELECT r.req_id, i.itm_id, i.dog_id,
-                CASE WHEN i.pdf_created_at IS NOT NULL OR i.contract_pdf IS NOT NULL THEN 1 ELSE 0 END pdf_ready
+
+   private static final DateTimeFormatter ORACLE_REQUEST_TIME = DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm:ss.SSSSSSSSS xxx", Locale.ROOT);
+
+   private static final String SENT_RESPONSE_SQL = """
+         SELECT r.req_id, s.itm_id, s.rsp_id, s.result_code
            FROM mi_req r
-           JOIN mi_0202 i ON i.req_id = r.req_id
-          WHERE r.inf_id = 202 AND r.original_req_uuid = ? AND i.dog_id IS NOT NULL
+           JOIN mi_rsp s ON s.req_id = r.req_id
+          WHERE r.inf_id = 202 AND r.original_req_uuid = ? AND s.status_cd = 2
          """;
+
    private static final String CONTRACT_PDF_SQL = """
          SELECT req_id, dog_id,
                 CASE WHEN pdf_created_at IS NOT NULL THEN 1 ELSE 0 END AS pdf_created,
@@ -54,27 +55,37 @@ public class Repository_202 extends AbstractMiBusinessRepository {
       return Set.of(202);
    }
 
-   /** Ищет зафиксированный вклад по исходному UUID того же запроса MI. */
-   DepositPrint findDepositPrint(UUID originalRequestId)
+   /** Читает подтверждённый MI_RSP со статусом SENT по исходному UUID того же запроса ВС 202. */
+   SentResponse findSentResponse(UUID originalRequestId)
    {
-      return db.execute("MI_0202.find_Deposit_Print",
-            Map.of("inf_id", 202, "original_request_uuid", originalRequestId), tc -> {
-         try (var query = tc.getConnection().prepareStatement(DEPOSIT_PRINT_SQL)) {
+      return db.execute("MI_0202.find_Sent_Response",
+              Map.of("inf_id", 202, "original_request_uuid", originalRequestId), tc -> {
+         try (var query = tc.getConnection().prepareStatement(SENT_RESPONSE_SQL))
+         {
             query.setString(1, originalRequestId.toString());
-            try (var rows = query.executeQuery()) {
-               if (!rows.next()) {
-                  return null;
-               }
-               var deposit = new DepositPrint(rows.getLong("req_id"), rows.getLong("itm_id"),
-                     rows.getLong("dog_id"), rows.getInt("pdf_ready") == 1);
-               if (rows.next()) {
-                  throw new SQLException("Найдено несколько вкладов для одного запроса ВС 202");
-               }
-               return deposit;
+
+            try( var rows = query.executeQuery() )
+            {
+               if( !rows.next() )
+                   return null;
+
+               var response = new SentResponse(
+                  rows.getLong("req_id"),
+                  rows.getLong("itm_id"),
+                  rows.getLong("rsp_id"),
+                  rows.getString("result_code")
+               );
+
+               if( rows.next() )
+                   throw new SQLException("Найдено несколько отправленных ответов для одного запроса ВС 202");
+
+               return response;
             }
          }
       });
    }
+
+   record SentResponse(long reqId, long itemId, long rspId, String resultCode) {}
 
    /** Читает PDF по ITM_ID. Возвращённый поток живёт независимо от Oracle-сессии. */
    ContractPdf findContractPdf(long itemId)
@@ -129,8 +140,6 @@ public class Repository_202 extends AbstractMiBusinessRepository {
    }
 
    record ContractPdf(long reqId, long dogId, boolean created, InputStream content) {}
-
-   record DepositPrint(long reqId, long itemId, long dogId, boolean pdfReady) {}
 
    @Override
    protected void configureTransaction(TaskContext tc)

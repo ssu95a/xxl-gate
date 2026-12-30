@@ -114,7 +114,9 @@ public class XxiResponseHandler
       }
    }
 
-   public XXLResponse send( XXLRequest request ) {
+   public XXLResponse send( XXLRequest request )
+   {
+
       PRsp rsp = rspRepository.getResponse(request.getResponseId());
       PReq req = reqRepository.getRequest(rsp.getRequestId());
 
@@ -190,10 +192,12 @@ public class XxiResponseHandler
       }
 
       return XXLResponse.success()
-        .action(request.getAction())
-        .resultCode("SEND_PUBLISHED")
-        .resultInfo("Business response published to MI")
-        .parameter("rsp_id", rsp.getResponseId()).parameter("req_id", rsp.getRequestId()).parameter("itm_id", rsp.getItemId())
+         .action(request.getAction())
+         .resultCode("SEND_PUBLISHED")
+         .resultInfo("Business response published to MI")
+          .parameter("rsp_id", rsp.getResponseId())
+          .parameter("req_id", rsp.getRequestId() )
+          .parameter("itm_id", rsp.getItemId() )
       .build();
    }
 }
