@@ -53,7 +53,12 @@ public class Repository_202 extends AbstractMiBusinessRepository {
                if( !rows.next() )
                    return null;
 
-               var response = new SentResponse( rows.getLong("req_id"), rows.getLong("itm_id"), rows.getLong("rsp_id"), rows.getString("result_code") );
+               var response = new SentResponse(
+                  rows.getLong("req_id"),
+                  rows.getLong("itm_id"),
+                  rows.getLong("rsp_id"),
+                  rows.getString("result_code")
+               );
 
                if( rows.next() )
                    throw new SQLException("Найдено несколько отправленных ответов для одного запроса ВС 202");

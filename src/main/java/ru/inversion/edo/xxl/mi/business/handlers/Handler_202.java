@@ -33,9 +33,14 @@ public class Handler_202 implements MiBusinessRequestHandler {
 
       var sent = repository.findSentResponse( requestId );
       if( sent != null )
-         return MiBusinessResult.success(requestId, MiBusinessResult.CODE_SUCCESS, "Ответ ВС 202 уже опубликован, rsp_id=" + sent.rspId());
+         return MiBusinessResult.success (
+            requestId,
+            MiBusinessResult.CODE_SUCCESS,
+            "Ответ ВС 202 уже опубликован, rsp_id=" + sent.rspId()
+         );
 
       var result = repository.apply(request);
+
       String rejectionCode = businessRejectionCode(result);
       if( rejectionCode == null )
          return result;
