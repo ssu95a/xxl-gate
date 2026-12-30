@@ -24,8 +24,6 @@ import ru.inversion.tc.TaskContext;
 public final class DogPrintRepository {
     private static final long REPORT_TYPE_ID = 700015L;
     private static final long REPORT_ID = 49L;
-    private static final String TEMPLATE_PATH_PROPERTY = "MI_0202_AGR_TEXT_TEMPLATE_PATH";
-    private static final String REPORT_JAR_PATH_PROPERTY = "MI_0202_AGR_TEXT_REPORT_JAR_PATH";
     private static final int SSC_CODE = 0;
     private static final int MIN_PARAMETERS = 10;
     private static final int CLOB_BUFFER_LENGTH = 16_000;
@@ -35,11 +33,17 @@ public final class DogPrintRepository {
     private final URL dogXml;
     private final URL configXml;
     private final URL cursorXml;
+    private final PrintPathSource printPathSource;
 
     public DogPrintRepository(URL dogXml, URL configXml, URL cursorXml) {
+        this(dogXml, configXml, cursorXml, tc -> new PrintPaths(null, null));
+    }
+
+    public DogPrintRepository(URL dogXml, URL configXml, URL cursorXml, PrintPathSource printPathSource) {
         this.dogXml = Objects.requireNonNull(dogXml, "dogXml");
         this.configXml = Objects.requireNonNull(configXml, "configXml");
         this.cursorXml = Objects.requireNonNull(cursorXml, "cursorXml");
+        this.printPathSource = Objects.requireNonNull(printPathSource, "printPathSource");
     }
 
     /** Путь spool должен быть свободным. Вызывающая сторона владеет сессией и рабочим каталогом. */
@@ -51,7 +55,11 @@ public final class DogPrintRepository {
         calculate(tc, dogId);
         checkReportAccess(tc);
         ReportConfig config = readConfig(tc);
-        PrintPaths paths = readPrintPaths(tc, config.template());
+        PrintPaths paths = printPathSource.read(tc);
+        String template = paths.template();
+        if (template == null || template.isBlank()) {
+            template = config.template();
+        }
         List<String> params = resolveParams(tc, dogId);
         audit(tc, params);
 
@@ -60,7 +68,7 @@ public final class DogPrintRepository {
             writeSpool(tc, spool, config.charset(), cursors);
         }
 
-        return new PreparedPrint(spool, paths.template(), config.charset(), paths.reportJar());
+        return new PreparedPrint(spool, template, config.charset(), paths.reportJar());
     }
 
     private void calculate(TaskContext tc, long dogId) throws Exception {
@@ -108,24 +116,6 @@ public final class DogPrintRepository {
                     }
                 }
                 throw new IllegalStateException("initPrint: макет 700015 / 49 недоступен текущему пользователю");
-            }
-        }
-    }
-
-    private static PrintPaths readPrintPaths(TaskContext tc, String defaultTemplate) throws SQLException {
-        try (var query = tc.getConnection().prepareStatement("""
-                SELECT MI_Prp.get_Inf_Property(202, ?, NULL),
-                       MI_Prp.get_Inf_Property(202, ?, NULL)
-                  FROM dual
-                """)) {
-            query.setString(1, TEMPLATE_PATH_PROPERTY);
-            query.setString(2, REPORT_JAR_PATH_PROPERTY);
-            try (var rows = query.executeQuery()) {
-                if (!rows.next()) {
-                    throw new SQLException("Не удалось прочитать пути файлов печати ВС 202 из MI_Prp");
-                }
-                String template = rows.getString(1);
-                return new PrintPaths(template == null || template.isBlank() ? defaultTemplate : template, rows.getString(2));
             }
         }
     }
@@ -334,7 +324,13 @@ public final class DogPrintRepository {
 
     private record ReportConfig(String template, Charset charset) {}
 
-    private record PrintPaths(String template, String reportJar) {}
+    public record PrintPaths(String template, String reportJar) {}
+
+    /** Читает переопределения путей на той же сессии, на которой формируется spool. */
+    @FunctionalInterface
+    public interface PrintPathSource {
+        PrintPaths read(TaskContext tc) throws SQLException;
+    }
 
     private record CatalogParam(int number, String defaultValue, boolean saved) {}
 }

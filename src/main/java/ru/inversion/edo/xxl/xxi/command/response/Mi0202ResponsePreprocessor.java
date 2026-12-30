@@ -4,7 +4,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
 import ru.inversion.edo.xxl.error.Errors;
-import ru.inversion.edo.xxl.mi.business.handlers.DogPrintService;
+import ru.inversion.edo.xxl.mi.business.handlers.Mi0202ContractPdfService;
 import ru.inversion.edo.xxl.transport.PayloadDto;
 import ru.inversion.edo.xxl.util.JsonMaps;
 import ru.inversion.edo.xxl.xxi.repo.PRsp;
@@ -22,7 +22,7 @@ public final class Mi0202ResponsePreprocessor implements XxiResponsePreprocessor
    static final int INF_ID = 202;
    private static final String DEPOSIT_OPENED_EVENT = "D_1";
 
-   private final DogPrintService dogPrintService;
+   private final Mi0202ContractPdfService contractPdfService;
 
    @Override
    public Optional<PreparedResponse> prepare(PRsp response, String payload)
@@ -40,7 +40,7 @@ public final class Mi0202ResponsePreprocessor implements XxiResponsePreprocessor
       if (!DEPOSIT_OPENED_EVENT.equals(notification.get("event_code")))
          return Optional.empty();
 
-      try (var contractPdf = dogPrintService.getOrCreate(response.getItemId())) {
+      try (var contractPdf = contractPdfService.getOrCreate(response.getItemId())) {
          var pdf = PayloadDto.bytea(MediaType.APPLICATION_PDF_VALUE, contractPdf.readAllBytes());
          return Optional.of(new PreparedResponse(pdf, notification));
       } catch (IOException failure) {

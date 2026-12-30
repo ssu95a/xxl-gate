@@ -1,20 +1,17 @@
-package ru.inversion.edo.xxl.mi.business.handlers;
+package ru.inversion.edo.xxl.xxi.print;
 
+import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.system.ApplicationHome;
-import org.springframework.core.env.Environment;
-import org.springframework.core.io.ResourceLoader;
 import org.springframework.stereotype.Service;
 import ru.inversion.edo.xxl.error.Errors;
 import ru.inversion.edo.xxl.xxi.db.XxiRepositoryExecutor;
-import ru.inversion.edo.xxl.xxi.print.DogPrintRenderer;
-import ru.inversion.edo.xxl.xxi.print.DogPrintRepository;
 
+import java.io.ByteArrayInputStream;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
-import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
@@ -27,113 +24,52 @@ import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.jar.JarFile;
 import java.util.regex.Pattern;
-import java.util.stream.IntStream;
 
-/** Подготовка PDF договора для ВС 202. Oracle-сессия закрывается до запуска рендерера. */
+/** Печать договора по DOG_ID. Oracle-сессия закрывается до запуска рендерера. */
 @Service
+@RequiredArgsConstructor
 public final class DogPrintService {
     private static final Logger LOG = LoggerFactory.getLogger(DogPrintService.class);
-    private static final String PROPERTY_PREFIX = "xxl.mi-0202.print.";
-    private static final String OPERATION = "MI_0202.print_Dog";
+    private static final String OPERATION = "DogPrintService.print";
     private static final byte[] PDF_HEADER = {'%', 'P', 'D', 'F', '-'};
     private static final int RENDERER_LOG_LIMIT = 4_096;
 
-    private final Repository_202 repository;
     private final XxiRepositoryExecutor db;
-    private final Environment environment;
-    private final ResourceLoader resources;
-    private final Object[] printLocks = IntStream.range(0, 64).mapToObj(index -> new Object()).toArray();
 
-    DogPrintService(Repository_202 repository, XxiRepositoryExecutor db, Environment environment, ResourceLoader resources) {
-        this.repository = repository;
-        this.db = db;
-        this.environment = environment;
-        this.resources = resources;
-    }
-
-    /** Возвращает PDF из MI_0202. При первой печати сохраняет файл до возврата потока. */
-    public InputStream getOrCreate(long itemId) {
-        if (itemId <= 0) {
-            throw new IllegalArgumentException("Недопустимый ITM_ID для печати договора ВС 202: " + itemId);
+    /** Формирует PDF. Вызывающая сторона закрывает результат после чтения. */
+    public PrintedPdf print(long dogId, DogPrintRepository repository, int timeoutSeconds) {
+        if (dogId <= 0) {
+            throw new IllegalArgumentException("Недопустимый DOG_ID для печати договора: " + dogId);
         }
-
-        Object printLock = printLocks[Math.floorMod(Long.hashCode(itemId), printLocks.length)];
-        synchronized (printLock) {
-            var contract = repository.findContractPdf(itemId);
-            if (contract == null) {
-                throw printFailure(itemId, "В MI_0202 не найдена строка для печати договора ВС 202");
-            }
-            if (contract.content() != null) {
-                return contract.content();
-            }
-            if (contract.created()) {
-                throw printFailure(itemId, "PDF договора ВС 202 отсутствует, хотя дата печати сохранена");
-            }
-            if (contract.dogId() <= 0) {
-                throw printFailure(itemId, "В MI_0202 отсутствует DOG_ID для печати договора ВС 202");
-            }
-
-            repository.saveContractPdf(itemId, contract, render(itemId, contract.dogId()));
-
-            // Если PDF успел сохранить другой экземпляр XXL, возвращаем сохранённый им файл.
-            var stored = repository.findContractPdf(itemId);
-            if (stored == null || stored.content() == null) {
-                throw printFailure(itemId, "Не удалось получить сохранённый PDF договора ВС 202");
-            }
-            return stored.content();
-        }
-    }
-
-    private static RuntimeException printFailure(long itemId, String message) {
-        return Errors.payloadBuildFailed(message, null,
-                Map.of("inf_id", 202, "itm_id", itemId, "operation", OPERATION));
-    }
-
-    private byte[] render(long itemId, long dogId) {
-        Map<String, Object> context = Map.of(
-                "inf_id", 202, "itm_id", itemId, "dog_id", dogId, "operation", OPERATION);
-        PrintSettings settings;
-        try {
-            settings = readSettings();
-        } catch (IllegalArgumentException | IllegalStateException | IOException failure) {
-            throw Errors.config("Некорректная конфигурация печати договора ВС 202", failure, context);
+        Map<String, Object> context = Map.of("dog_id", dogId, "operation", OPERATION);
+        if (timeoutSeconds <= 0) {
+            throw Errors.config("Таймаут печати договора должен быть больше нуля", context);
         }
 
         Path work = null;
         try {
-            work = Files.createTempDirectory("xxl-202-print-").toAbsolutePath();
+            work = Files.createTempDirectory("xxl-dog-print-").toAbsolutePath();
             Path spool = work.resolve("contract.spool");
             DogPrintRepository.PreparedPrint prepared = db.execute(OPERATION, context, tc -> {
                 if (tc.isAutoCommit()) {
                     tc.setAutoCommit(false);
                 }
-                return settings.repository().prepare(tc, dogId, spool);
+                return repository.prepare(tc, dogId, spool);
             });
 
-            byte[] pdf = renderInChild(settings, prepared, work);
-            LOG.info("PDF договора ВС 202 сформирован: dog_id={}, bytes={}", dogId, pdf.length);
-            return pdf;
+            byte[] pdf = renderInChild(prepared, work, timeoutSeconds);
+            LOG.info("PDF договора сформирован: dog_id={}, bytes={}", dogId, pdf.length);
+            return new PrintedPdf(new ByteArrayInputStream(pdf), pdf.length);
         } catch (InterruptedException failure) {
             Thread.currentThread().interrupt();
-            throw Errors.payloadBuildFailed("Печать договора ВС 202 прервана", failure, context);
+            throw Errors.payloadBuildFailed("Печать договора прервана", failure, context);
         } catch (IOException failure) {
-            throw Errors.payloadBuildFailed("Не удалось сформировать PDF договора ВС 202", failure, context);
+            throw Errors.payloadBuildFailed("Не удалось сформировать PDF договора", failure, context);
         } finally {
             if (work != null) {
                 cleanWorkDirectory(work, dogId);
             }
         }
-    }
-
-    private PrintSettings readSettings() throws IOException {
-        int timeout = Integer.parseInt(environment.getProperty(PROPERTY_PREFIX + "timeout-seconds", "120"));
-        if (timeout <= 0) {
-            throw new IllegalArgumentException(PROPERTY_PREFIX + "timeout-seconds должен быть больше нуля");
-        }
-
-        var repository = new DogPrintRepository(
-                xmlResource("dog-xml"), xmlResource("config-xml"), xmlResource("cursor-xml"));
-        return new PrintSettings(timeout, repository);
     }
 
     private static Set<Path> printSearchDirectories() {
@@ -211,19 +147,7 @@ public final class DogPrintService {
         }
     }
 
-    private URL xmlResource(String name) throws IOException {
-        var resource = resources.getResource(requiredProperty(name));
-        if (!resource.exists()) {
-            throw new IOException("XML печати не найден: " + resource.getDescription());
-        }
-        return resource.getURL();
-    }
-
-    private String requiredProperty(String name) {
-        return environment.getRequiredProperty(PROPERTY_PREFIX + name);
-    }
-
-    private static byte[] renderInChild(PrintSettings settings, DogPrintRepository.PreparedPrint prepared, Path work)
+    private static byte[] renderInChild(DogPrintRepository.PreparedPrint prepared, Path work, int timeoutSeconds)
             throws IOException, InterruptedException {
         Set<Path> directories = printSearchDirectories();
         Path template = findPrintFile(prepared.templateName(), PrintFile.TEMPLATE, directories);
@@ -250,8 +174,8 @@ public final class DogPrintService {
 
         try {
             child.getOutputStream().close();
-            if (!child.waitFor(settings.timeout(), TimeUnit.SECONDS)) {
-                throw new IOException("Рендерер PDF не завершился за " + settings.timeout() + " сек.");
+            if (!child.waitFor(timeoutSeconds, TimeUnit.SECONDS)) {
+                throw new IOException("Рендерер PDF не завершился за " + timeoutSeconds + " сек.");
             }
             if (child.exitValue() != 0) {
                 throw new IOException("Код выхода PDF-рендерера " + child.exitValue() + ". " + logTail(log));
@@ -288,7 +212,7 @@ public final class DogPrintService {
                 Files.deleteIfExists(path);
             }
         } catch (IOException failure) {
-            LOG.warn("Не удалось очистить рабочий каталог печати договора ВС 202: dog_id={}", dogId, failure);
+            LOG.warn("Не удалось очистить рабочий каталог печати договора: dog_id={}", dogId, failure);
         }
     }
 
@@ -303,5 +227,10 @@ public final class DogPrintService {
         }
     }
 
-    private record PrintSettings(int timeout, DogPrintRepository repository) {}
+    public record PrintedPdf(InputStream content, long size) implements AutoCloseable {
+        @Override
+        public void close() throws IOException {
+            content.close();
+        }
+    }
 }
