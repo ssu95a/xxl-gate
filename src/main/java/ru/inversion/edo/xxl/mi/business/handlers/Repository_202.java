@@ -19,8 +19,9 @@ import java.util.UUID;
 public class Repository_202 extends AbstractMiBusinessRepository {
 
    private static final URL DEF_XML = Repository_202.class.getResource("plsql/def.xml");
-   private static final DateTimeFormatter ORACLE_REQUEST_TIME =
-         DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm:ss.SSSSSSSSS xxx", Locale.ROOT);
+
+   private static final DateTimeFormatter ORACLE_REQUEST_TIME = DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm:ss.SSSSSSSSS xxx", Locale.ROOT);
+
    private static final String SENT_RESPONSE_SQL = """
          SELECT r.req_id, s.itm_id, s.rsp_id, s.result_code
            FROM mi_req r
@@ -42,18 +43,21 @@ public class Repository_202 extends AbstractMiBusinessRepository {
    SentResponse findSentResponse(UUID originalRequestId)
    {
       return db.execute("MI_0202.find_Sent_Response",
-            Map.of("inf_id", 202, "original_request_uuid", originalRequestId), tc -> {
-         try (var query = tc.getConnection().prepareStatement(SENT_RESPONSE_SQL)) {
+              Map.of("inf_id", 202, "original_request_uuid", originalRequestId), tc -> {
+         try (var query = tc.getConnection().prepareStatement(SENT_RESPONSE_SQL))
+         {
             query.setString(1, originalRequestId.toString());
-            try (var rows = query.executeQuery()) {
-               if (!rows.next()) {
-                  return null;
-               }
-               var response = new SentResponse(rows.getLong("req_id"), rows.getLong("itm_id"),
-                     rows.getLong("rsp_id"), rows.getString("result_code"));
-               if (rows.next()) {
-                  throw new SQLException("Найдено несколько отправленных ответов для одного запроса ВС 202");
-               }
+
+            try( var rows = query.executeQuery() )
+            {
+               if( !rows.next() )
+                   return null;
+
+               var response = new SentResponse( rows.getLong("req_id"), rows.getLong("itm_id"), rows.getLong("rsp_id"), rows.getString("result_code") );
+
+               if( rows.next() )
+                   throw new SQLException("Найдено несколько отправленных ответов для одного запроса ВС 202");
+
                return response;
             }
          }
